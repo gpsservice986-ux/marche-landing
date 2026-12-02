@@ -43,6 +43,13 @@
 
   <!-- Supabase JS SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', function() {
+        navigator.serviceWorker.register('./sw.js').catch(function() {});
+      });
+    }
+  </script>
 
   <style>
     :root {
@@ -926,7 +933,7 @@
         <option value="all">✨ Tous les produits (Sponsorisés en tête)</option>
         <option value="sponsored">⭐ Sponsorisés uniquement</option>
       </select>
-      <button class="btn btn-green" onclick="loadMarketplaceData()">🔄</button>
+      <button class="btn btn-green" onclick="loadMarketplaceData(true)">🔄</button>
     </div>
   </div>
 
@@ -958,14 +965,23 @@
   <main class="main-wrap">
 
     <section id="catalogue">
+      <div id="offline-banner-web" style="display:none; margin-bottom:14px; padding:12px 16px; border-radius:14px; background:#fef3c7; border:1px solid #f59e0b; color:#92400e; font-size:12.5px; line-height:1.45;">
+        <strong style="display:block; margin-bottom:3px;">📡 Mode hors connexion — Produits enregistrés localement</strong>
+        <span id="offline-banner-web-text">Les informations affichées peuvent être anciennes. Les commandes, la messagerie, les avis et la publication nécessitent une connexion Internet.</span>
+      </div>
       <div class="section-header">
         <div>
-          <h2 class="section-title">🛍️ Marché en direct</h2>
+          <h2 class="section-title" id="catalogue-section-title">🛍️ Marché en direct</h2>
           <p class="section-sub" id="catalogue-count-label">Les produits sponsorisés et plans payants s'affichent en avant</p>
         </div>
       </div>
       <div id="catalogue-grid" class="products-grid">
-        <p style="padding: 30px; color: #666;">⏳ Chargement des produits en direct...</p>
+        <p style="padding: 30px; color: #666;">⏳ Chargement des produits...</p>
+      </div>
+      <div id="load-more-wrap" style="text-align:center; padding:22px 0 8px; display:none;">
+        <button id="load-more-btn" class="btn btn-green" style="padding:12px 26px; font-size:13px;" onclick="loadMoreMarketplaceProducts()">
+          ➕ Charger plus de produits
+        </button>
       </div>
     </section>
 
@@ -1305,7 +1321,9 @@
   <script>
     const SUPABASE_URL = 'https://ftgdgigvxjekpevujbdi.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_IA8Uc-RxIMLzhXPPDqg80g_0gHsp8jk';
-    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const sb = (window.supabase && typeof window.supabase.createClient === 'function')
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
 
     const SHOP_BIO_PREFIX = '__SHOP_INFO__:';
     const BANNER_PREFIX = '__BANNER__:';
@@ -1425,8 +1443,20 @@
       } catch (e) {}
 
       startBannerCarousel();
-      await checkSession();
-      await loadMarketplaceData();
+      updateOfflineUiWeb();
+      window.addEventListener('online', () => {
+        updateOfflineUiWeb();
+        loadMarketplaceData(true);
+      });
+      window.addEventListener('offline', () => {
+        updateOfflineUiWeb();
+        renderAllProducts();
+      });
+
+      if (navigator.onLine !== false && sb) {
+        try { await checkSession(); } catch (e) {}
+      }
+      await loadMarketplaceData(false);
 
       // Ouvrir un produit partagé en paramètre ?product=ID
       const sharedProdId = urlParams.get('product');
@@ -1434,11 +1464,17 @@
         setTimeout(() => openProductDetailModal(sharedProdId), 500);
       }
 
-      sb.channel('public-products-sync')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
-          loadMarketplaceData();
-        })
-        .subscribe();
+      if (sb && navigator.onLine !== false) {
+        let realtimeDebounceTimer = null;
+        sb.channel('public-products-sync')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
+            if (realtimeDebounceTimer) clearTimeout(realtimeDebounceTimer);
+            realtimeDebounceTimer = setTimeout(() => {
+              loadMarketplaceData(true);
+            }, 2500);
+          })
+          .subscribe();
+      }
     });
 
     function startBannerCarousel() {
@@ -1671,123 +1707,654 @@
       }
     }
 
-    // Charger les produits, vendeurs, avis, favoris, ventes et bannières Super Admin
-    async function loadMarketplaceData() {
+    // =========================================================================
+    // CACHE LOCAL PERSISTANT 30 JOURS, PAGINATION 20/LOT & LAZY LOADING (SITE PUBLIC)
+    // =========================================================================
+    const PUB_DB_NAME = 'marche_public_cache_v1';
+    const PUB_IMG_CACHE = 'marche-public-images-v1';
+    const PUB_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 jours glissants
+    const PUB_MAX_IMG_BYTES = 40 * 1024 * 1024; // 40 Mo max
+    const PUB_PAGE_SIZE = 20;
+    const PUB_SYNC_COOLDOWN_MS = 60 * 1000;
+    const PUB_OFFLINE_MSG = '📡 Connexion Internet requise pour cette action. Vous pouvez continuer à consulter les produits enregistrés hors connexion.';
+    const PUB_META_COLS = 'id,vendor_id,category_id,name,description,price,stock_quantity,stock_type,city,is_active,is_boosted,boost_expires_at,created_at,updated_at,expires_at';
+    const PUB_PLACEHOLDER_IMG =
+      "data:image/svg+xml;charset=UTF-8," +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220" viewBox="0 0 320 220">' +
+        '<rect width="320" height="220" fill="#f0fdf4"/>' +
+        '<rect x="115" y="58" width="90" height="72" rx="12" fill="#bbf7d0"/>' +
+        '<circle cx="145" cy="84" r="9" fill="#1A6B3C"/>' +
+        '<path d="M123 120l24-24 18 18 14-14 18 20z" fill="#1A6B3C"/>' +
+        '<text x="160" y="158" font-family="Arial,sans-serif" font-size="13" font-weight="bold" fill="#1A6B3C" text-anchor="middle">Marché d\'Aujourd\'hui</text>' +
+        '</svg>'
+      );
+
+    let pubTotalActiveCount = 0;
+    let pubNextPage = 1;
+    let pubLoadingMore = false;
+    let pubLastSyncAt = null;
+    let pubDbPromise = null;
+    const pubImgUrlMem = new Map();
+    const pubPendingImgBatch = new Map();
+    let pubImgBatchTimer = null;
+    let pubImgObserver = null;
+    const pubEgressStats = { networkBytes: 0, metaRequests: 0, imagesDownloaded: 0, cacheHitsImages: 0, cacheHitsProducts: 0 };
+
+    function isWebOnline() {
+      return navigator.onLine !== false;
+    }
+
+    function updateOfflineUiWeb() {
+      const banner = document.getElementById('offline-banner-web');
+      const bannerText = document.getElementById('offline-banner-web-text');
+      const titleEl = document.getElementById('catalogue-section-title');
+      const subGreeting = document.getElementById('header-sub-greeting');
+      if (!isWebOnline()) {
+        if (banner) banner.style.display = 'block';
+        if (bannerText) {
+          const syncStr = pubLastSyncAt ? ` (dernière mise à jour : ${new Date(pubLastSyncAt).toLocaleString('fr-FR')})` : '';
+          bannerText.textContent = `Les informations affichées peuvent être anciennes${syncStr}. Les prix et stocks seront actualisés au retour d'Internet. Les commandes, la messagerie, les avis et la publication nécessitent Internet.`;
+        }
+        if (titleEl) titleEl.textContent = '📡 Produits enregistrés (Hors connexion)';
+        if (subGreeting && !currentUser) subGreeting.textContent = 'Mode hors connexion • Cache local 30j';
+      } else {
+        if (banner) banner.style.display = 'none';
+        if (titleEl) titleEl.textContent = '🛍️ Marché en direct';
+        if (subGreeting && !currentUser) subGreeting.textContent = 'Bénin Connect • En direct';
+      }
+    }
+
+    function openPubDB() {
+      if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+      if (pubDbPromise) return pubDbPromise;
+      pubDbPromise = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(PUB_DB_NAME, 1);
+          req.onupgradeneeded = (ev) => {
+            const db = ev.target.result;
+            ['products', 'vendors', 'images_meta', 'images_blob', 'banners', 'meta'].forEach((s) => {
+              if (!db.objectStoreNames.contains(s)) {
+                const keyPath = (s === 'images_meta' || s === 'images_blob' || s === 'meta') ? 'key' : 'id';
+                db.createObjectStore(s, { keyPath });
+              }
+            });
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => { pubDbPromise = null; resolve(null); };
+        } catch (e) { pubDbPromise = null; resolve(null); }
+      });
+      return pubDbPromise;
+    }
+
+    async function pubIdbGet(store, key) {
+      const db = await openPubDB();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const req = db.transaction(store, 'readonly').objectStore(store).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (e) { resolve(null); }
+      });
+    }
+
+    async function pubIdbGetAll(store) {
+      const db = await openPubDB();
+      if (!db) return [];
+      return new Promise((resolve) => {
+        try {
+          const req = db.transaction(store, 'readonly').objectStore(store).getAll();
+          req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+          req.onerror = () => resolve([]);
+        } catch (e) { resolve([]); }
+      });
+    }
+
+    async function pubIdbPut(store, val) {
+      const db = await openPubDB();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(store, 'readwrite');
+          tx.objectStore(store).put(val);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) { resolve(false); }
+      });
+    }
+
+    async function pubIdbDelete(store, key) {
+      const db = await openPubDB();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(store, 'readwrite');
+          tx.objectStore(store).delete(key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) { resolve(false); }
+      });
+    }
+
+    function pubDataUrlToBlob(dataUrl) {
       try {
-        const [
-          { data: productsData },
-          { data: vendorsData },
-          { data: profilesData },
-          { data: reviewsData },
-          { data: favsData },
-          { data: ordersData }
-        ] = await Promise.all([
-          sb.from('products').select('*').eq('is_active', true).order('created_at', { ascending: false }),
-          sb.from('vendors').select('*'),
-          sb.from('profiles').select('*'),
-          sb.from('reviews').select('*').order('created_at', { ascending: false }),
-          sb.from('favorites').select('product_id'),
-          sb.from('orders').select('*')
-        ]);
+        const [hdr, b64] = String(dataUrl).split(',');
+        const mime = (hdr.match(/data:([^;]+);/i) || [])[1] || 'image/jpeg';
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new Blob([bytes], { type: mime });
+      } catch (e) { return null; }
+    }
 
-        vendorMap = {};
-        (vendorsData || []).forEach(v => { vendorMap[v.id] = v; });
-        profileMap = {};
-        (profilesData || []).forEach(pr => { profileMap[pr.id] = pr; });
+    function pubCacheUrl(key) {
+      return (window.location.origin && window.location.origin !== 'null' ? window.location.origin : 'https://marche.local') + '/__pub_img__/' + encodeURIComponent(key);
+    }
 
-        // Extraire les bannières du Super Admin
-        const customBanners = [];
-        const realReviews = [];
-        (reviewsData || []).forEach(r => {
-          if (typeof r.comment === 'string' && r.comment.startsWith(BANNER_PREFIX)) {
-            try {
-              const bData = JSON.parse(r.comment.slice(BANNER_PREFIX.length));
-              if (bData && bData.active !== false) customBanners.push({ id: r.id, ...bData });
-            } catch (e) {}
-          } else if (!isSystemComment(r.comment)) {
-            realReviews.push(r);
+    async function pubGetCachedImage(key, expectedVersion, nowMs = Date.now()) {
+      const meta = await pubIdbGet('images_meta', key);
+      if (meta) {
+        if (nowMs - (meta.lastUsedAt || meta.cachedAt || 0) > PUB_TTL_MS) {
+          await pubDeleteCachedImage(key);
+          return null;
+        }
+        if (expectedVersion && meta.version && meta.version !== expectedVersion) {
+          await pubDeleteCachedImage(key);
+          return null;
+        }
+      }
+      const mem = pubImgUrlMem.get(key);
+      if (mem && (!expectedVersion || !mem.version || mem.version === expectedVersion)) {
+        pubEgressStats.cacheHitsImages += 1;
+        if (meta && nowMs - (meta.lastUsedAt || 0) > 60000) {
+          meta.lastUsedAt = nowMs;
+          pubIdbPut('images_meta', meta);
+        }
+        return mem.url;
+      }
+
+      if (typeof caches !== 'undefined') {
+        try {
+          const cache = await caches.open(PUB_IMG_CACHE);
+          const resp = await cache.match(pubCacheUrl(key));
+          if (resp) {
+            const blob = await resp.blob();
+            if (blob && blob.size > 0) {
+              const url = URL.createObjectURL(blob);
+              pubImgUrlMem.set(key, { url, version: meta?.version || expectedVersion || '' });
+              pubEgressStats.cacheHitsImages += 1;
+              if (meta) { meta.lastUsedAt = nowMs; pubIdbPut('images_meta', meta); }
+              return url;
+            }
+          }
+        } catch (e) {}
+      }
+
+      const row = await pubIdbGet('images_blob', key);
+      if (row && row.blob instanceof Blob) {
+        const url = URL.createObjectURL(row.blob);
+        pubImgUrlMem.set(key, { url, version: meta?.version || expectedVersion || '' });
+        pubEgressStats.cacheHitsImages += 1;
+        if (meta) { meta.lastUsedAt = nowMs; pubIdbPut('images_meta', meta); }
+        return url;
+      }
+      return null;
+    }
+
+    async function pubSaveCachedImage(key, rawImg, { productId = null, version = '', nowMs = Date.now() } = {}) {
+      let blob = null;
+      if (rawImg instanceof Blob) blob = rawImg;
+      else if (typeof rawImg === 'string' && rawImg.startsWith('data:')) blob = pubDataUrlToBlob(rawImg);
+      else if (typeof rawImg === 'string' && /^https?:\/\//i.test(rawImg)) {
+        try {
+          const r = await fetch(rawImg, { mode: 'cors', cache: 'default' });
+          if (r.ok) blob = await r.blob();
+        } catch (e) { return rawImg; }
+      }
+      if (!blob || blob.size === 0) return typeof rawImg === 'string' ? rawImg : null;
+
+      let storedCacheApi = false;
+      if (typeof caches !== 'undefined' && typeof Response !== 'undefined') {
+        try {
+          const cache = await caches.open(PUB_IMG_CACHE);
+          await cache.put(pubCacheUrl(key), new Response(blob, {
+            status: 200,
+            headers: { 'Content-Type': blob.type || 'image/jpeg', 'Cache-Control': 'public, max-age=2592000' }
+          }));
+          storedCacheApi = true;
+        } catch (e) {
+          await pubRunProgressiveCleanup(nowMs, PUB_MAX_IMG_BYTES * 0.65);
+        }
+      }
+      if (!storedCacheApi) {
+        await pubIdbPut('images_blob', { key, blob });
+      }
+      await pubIdbPut('images_meta', {
+        key, productId, version: String(version || ''), sizeBytes: blob.size, cachedAt: nowMs, lastUsedAt: nowMs
+      });
+      const url = URL.createObjectURL(blob);
+      pubImgUrlMem.set(key, { url, version: String(version || '') });
+      return url;
+    }
+
+    async function pubDeleteCachedImage(key) {
+      const mem = pubImgUrlMem.get(key);
+      if (mem && mem.url && mem.url.startsWith('blob:')) {
+        try { URL.revokeObjectURL(mem.url); } catch (e) {}
+      }
+      pubImgUrlMem.delete(key);
+      await pubIdbDelete('images_meta', key);
+      await pubIdbDelete('images_blob', key);
+      if (typeof caches !== 'undefined') {
+        try {
+          const cache = await caches.open(PUB_IMG_CACHE);
+          await cache.delete(pubCacheUrl(key));
+        } catch (e) {}
+      }
+    }
+
+    async function pubDeleteProductImages(productId) {
+      const all = await pubIdbGetAll('images_meta');
+      for (const m of all) {
+        if (m.productId === productId || String(m.key || '').startsWith(`pub_prod:${productId}:`)) {
+          await pubDeleteCachedImage(m.key);
+        }
+      }
+    }
+
+    async function pubRunProgressiveCleanup(nowMs = Date.now(), maxBytes = PUB_MAX_IMG_BYTES) {
+      let deletedProducts = 0, deletedImages = 0;
+      const prods = await pubIdbGetAll('products');
+      for (const p of prods) {
+        if (nowMs - (p.lastUsedAt || p.cachedAt || 0) > PUB_TTL_MS) {
+          await pubIdbDelete('products', p.id);
+          await pubDeleteProductImages(p.id);
+          deletedProducts++;
+        }
+      }
+      const imgs = await pubIdbGetAll('images_meta');
+      const valid = [];
+      let totalBytes = 0;
+      for (const im of imgs) {
+        if (nowMs - (im.lastUsedAt || im.cachedAt || 0) > PUB_TTL_MS) {
+          await pubDeleteCachedImage(im.key);
+          deletedImages++;
+        } else {
+          valid.push(im);
+          totalBytes += Number(im.sizeBytes || 0);
+        }
+      }
+      if (totalBytes > maxBytes) {
+        valid.sort((a, b) => (a.lastUsedAt || 0) - (b.lastUsedAt || 0));
+        for (const im of valid) {
+          if (totalBytes <= maxBytes * 0.8) break;
+          await pubDeleteCachedImage(im.key);
+          totalBytes -= Number(im.sizeBytes || 0);
+          deletedImages++;
+        }
+      }
+      return { deletedProducts, deletedImages, remainingImageBytes: totalBytes };
+    }
+
+    async function pubFlushImageBatch() {
+      pubImgBatchTimer = null;
+      if (!isWebOnline() || pubPendingImgBatch.size === 0 || !sb) return;
+      const entries = Array.from(pubPendingImgBatch.entries()).slice(0, 4);
+      entries.forEach(([pid]) => pubPendingImgBatch.delete(pid));
+      if (pubPendingImgBatch.size > 0) pubImgBatchTimer = setTimeout(pubFlushImageBatch, 40);
+
+      const ids = entries.map(([pid]) => pid);
+      try {
+        const { data, error } = await sb.from('products').select('id, images, updated_at').in('id', ids);
+        if (error) throw error;
+        const byId = {};
+        (data || []).forEach(r => { byId[r.id] = r; });
+
+        for (const [pid, req] of entries) {
+          const row = byId[pid];
+          const imgs = Array.isArray(row?.images) ? row.images.filter(Boolean) : [];
+          const ver = String(row?.updated_at || req.version || '');
+          const savedUrls = [];
+          for (let i = 0; i < imgs.length; i++) {
+            const raw = imgs[i];
+            if (typeof raw === 'string' && raw.startsWith('data:')) {
+              pubEgressStats.networkBytes += raw.length;
+              pubEgressStats.imagesDownloaded += 1;
+            }
+            const u = await pubSaveCachedImage(`pub_prod:${pid}:${i}`, raw, { productId: pid, version: ver });
+            if (u) savedUrls.push(u);
+          }
+          const prodInMem = allProducts.find(x => String(x.id) === String(pid));
+          if (prodInMem && savedUrls.length > 0) {
+            prodInMem._cachedImages = savedUrls;
+            prodInMem.imageCount = savedUrls.length;
+          }
+          req.resolvers.forEach(fn => fn(savedUrls[0] || null));
+        }
+      } catch (e) {
+        entries.forEach(([, req]) => req.resolvers.forEach(fn => fn(null)));
+      }
+    }
+
+    async function pubLoadProductImage(productId, version, index = 0) {
+      const key = `pub_prod:${productId}:${index}`;
+      const cached = await pubGetCachedImage(key, version || null);
+      if (cached) return cached;
+      if (!isWebOnline()) return null;
+      return new Promise((resolve) => {
+        if (!pubPendingImgBatch.has(productId)) {
+          pubPendingImgBatch.set(productId, { version, resolvers: [] });
+        }
+        pubPendingImgBatch.get(productId).resolvers.push(resolve);
+        if (!pubImgBatchTimer) pubImgBatchTimer = setTimeout(pubFlushImageBatch, 35);
+      });
+    }
+
+    function observeLazyCardImages() {
+      const imgs = document.querySelectorAll('img[data-lazy-pid]');
+      if (!imgs.length) return;
+      if (pubImgObserver) pubImgObserver.disconnect();
+
+      const hydrateImgEl = async (imgEl) => {
+        const pid = imgEl.getAttribute('data-lazy-pid');
+        const ver = imgEl.getAttribute('data-lazy-ver') || '';
+        if (!pid || imgEl.dataset.loaded === '1') return;
+        imgEl.dataset.loaded = '1';
+        const url = await pubLoadProductImage(pid, ver, 0);
+        if (url && document.body.contains(imgEl)) {
+          imgEl.src = url;
+        }
+      };
+
+      if (typeof IntersectionObserver === 'undefined') {
+        imgs.forEach(hydrateImgEl);
+        return;
+      }
+
+      pubImgObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            pubImgObserver.unobserve(entry.target);
+            hydrateImgEl(entry.target);
           }
         });
-        bannersList = customBanners.length > 0 ? [...customBanners, ...defaultBanners] : [...defaultBanners];
-        if (bannerIndex >= bannersList.length) bannerIndex = 0;
-        renderBannerSlide();
+      }, { rootMargin: '180px 0px' });
 
-        // Compteurs d'avis réels par produit et par vendeur
-        productReviewsMap = {};
-        vendorReviewsMap = {};
-        realReviews.forEach(r => {
-          if (r.product_id) {
-            if (!productReviewsMap[r.product_id]) productReviewsMap[r.product_id] = { count: 0, sum: 0, list: [] };
+      imgs.forEach(el => {
+        const pid = el.getAttribute('data-lazy-pid');
+        const mem = pubImgUrlMem.get(`pub_prod:${pid}:0`);
+        if (mem && mem.url) {
+          el.src = mem.url;
+          el.dataset.loaded = '1';
+        } else {
+          pubImgObserver.observe(el);
+        }
+      });
+    }
+
+    function mapPublicProductRow(p) {
+      const v = vendorMap[p.vendor_id] || {};
+      const pr = profileMap[p.vendor_id] || {};
+      const shop = parseShopInfo(pr, v);
+      const vPlan = (v.plan || v.subscription_plan || pr.subscription_tier || p.vendorPlan || 'gratuit').toLowerCase();
+      const isPaidPlan = ['basic', 'bronze', 'gold', 'premium'].includes(vPlan);
+      const isBoostActive = Boolean(p.is_boosted && (!p.boost_expires_at || new Date(p.boost_expires_at).getTime() > Date.now()));
+      const isSponsored = Boolean(isBoostActive || isPaidPlan);
+      const planPriority = vPlan === 'premium' ? 4 : vPlan === 'gold' ? 3 : vPlan === 'bronze' ? 2 : vPlan === 'basic' ? 1 : 0;
+      return {
+        ...p,
+        vendorName: shop.displayName || v.full_name || pr.full_name || p.vendorName || 'Vendeur',
+        vendorFullName: v.full_name || pr.full_name || p.vendorFullName || 'Vendeur',
+        vendorShopName: shop.shopName || p.vendorShopName || '',
+        vendorShopCity: shop.shopCity || p.city || 'Parakou',
+        vendorShopIndication: shop.shopIndication || p.vendorShopIndication || '',
+        vendorShopImage: shop.shopImage || p.vendorShopImage || '',
+        vendorPhone: shop.phone || p.vendorPhone || '',
+        vendorPlan: vPlan,
+        isSponsored,
+        sortWeight: (isBoostActive ? 10 : 0) + planPriority
+      };
+    }
+
+    async function fetchLightVendorsForPublic(vendorIds) {
+      const missing = [...new Set((vendorIds || []).filter(Boolean))].filter(id => !vendorMap[id]);
+      if (missing.length === 0 || !isWebOnline()) return;
+      const [{ data: vRows }, { data: pRows }] = await Promise.all([
+        sb.from('vendors').select('id,full_name,city,phone,plan,is_active').in('id', missing),
+        sb.from('profiles').select('id,full_name,city,phone,subscription_tier').in('id', missing)
+      ]);
+      pubEgressStats.metaRequests += 2;
+      pubEgressStats.networkBytes += JSON.stringify({ vRows, pRows }).length;
+      const now = Date.now();
+      (vRows || []).forEach(v => { vendorMap[v.id] = v; pubIdbPut('vendors', { ...v, cachedAt: now, lastUsedAt: now }); });
+      (pRows || []).forEach(pr => { profileMap[pr.id] = { ...(profileMap[pr.id] || {}), ...pr }; });
+    }
+
+    async function fetchPublicReviewsAndFavsForBatch(productIds) {
+      if (!productIds.length || !isWebOnline()) return;
+      const [{ data: realRevs }, { data: favRows }] = await Promise.all([
+        sb.from('reviews').select('id,product_id,vendor_id,reviewer_id,rating,comment,created_at').in('product_id', productIds).not('comment', 'like', '__%').order('created_at', { ascending: false }).limit(80),
+        sb.from('favorites').select('product_id').in('product_id', productIds)
+      ]);
+      pubEgressStats.metaRequests += 2;
+      pubEgressStats.networkBytes += JSON.stringify({ realRevs, favRows }).length;
+
+      (realRevs || []).filter(r => !isSystemComment(r.comment)).forEach(r => {
+        if (r.product_id) {
+          if (!productReviewsMap[r.product_id]) productReviewsMap[r.product_id] = { count: 0, sum: 0, list: [] };
+          if (!productReviewsMap[r.product_id].list.some(x => x.id === r.id)) {
             productReviewsMap[r.product_id].count += 1;
             productReviewsMap[r.product_id].sum += Number(r.rating || 0);
             productReviewsMap[r.product_id].list.push(r);
           }
-          if (r.vendor_id) {
-            if (!vendorReviewsMap[r.vendor_id]) vendorReviewsMap[r.vendor_id] = { count: 0, sum: 0 };
-            vendorReviewsMap[r.vendor_id].count += 1;
-            vendorReviewsMap[r.vendor_id].sum += Number(r.rating || 0);
-          }
-        });
+        }
+        if (r.vendor_id) {
+          if (!vendorReviewsMap[r.vendor_id]) vendorReviewsMap[r.vendor_id] = { count: 0, sum: 0 };
+          vendorReviewsMap[r.vendor_id].count += 1;
+          vendorReviewsMap[r.vendor_id].sum += Number(r.rating || 0);
+        }
+      });
 
-        // Compteurs de cœurs (favoris) par produit
-        productFavoritesCountMap = {};
-        (favsData || []).forEach(f => {
-          if (f.product_id) {
-            productFavoritesCountMap[f.product_id] = (productFavoritesCountMap[f.product_id] || 0) + 1;
-          }
-        });
+      const batchFavCounts = {};
+      (favRows || []).forEach(f => {
+        if (f.product_id) batchFavCounts[f.product_id] = (batchFavCounts[f.product_id] || 0) + 1;
+      });
+      productIds.forEach(pid => {
+        productFavoritesCountMap[pid] = batchFavCounts[pid] || 0;
+      });
+    }
 
-        // Compteurs de ventes par produit
-        productSalesCountMap = {};
-        (ordersData || []).forEach(o => {
-          if (o.product_id) {
-            productSalesCountMap[o.product_id] = (productSalesCountMap[o.product_id] || 0) + 1;
-          }
-          if (Array.isArray(o.items)) {
-            o.items.forEach(it => {
-              const pid = it.product_id || it.id;
-              if (pid) productSalesCountMap[pid] = (productSalesCountMap[pid] || 0) + (Number(it.quantity) || 1);
-            });
-          }
-        });
+    // Charger le catalogue de manière paginée (20/lot), mise en cache 30j et synchronisation incrémentale
+    async function loadMarketplaceData(forceSync = false) {
+      setTimeout(() => pubRunProgressiveCleanup(), 2500);
+      const now = Date.now();
 
-        allProducts = (productsData || []).map(p => {
-          const v = vendorMap[p.vendor_id] || {};
-          const pr = profileMap[p.vendor_id] || {};
-          const shop = parseShopInfo(pr, v);
-          const vPlan = (v.plan || v.subscription_plan || 'gratuit').toLowerCase();
-          const isPaidPlan = ['basic', 'bronze', 'gold', 'premium'].includes(vPlan);
-          const isSponsored = Boolean(p.is_boosted || isPaidPlan);
-          const planPriority = vPlan === 'premium' ? 4 : vPlan === 'gold' ? 3 : vPlan === 'bronze' ? 2 : vPlan === 'basic' ? 1 : 0;
-          return {
-            ...p,
-            vendorName: shop.displayName || v.full_name || pr.full_name || 'Vendeur',
-            vendorFullName: v.full_name || pr.full_name || 'Vendeur',
-            vendorShopName: shop.shopName || '',
-            vendorShopCity: shop.shopCity || p.city || 'Parakou',
-            vendorShopIndication: shop.shopIndication || '',
-            vendorShopImage: shop.shopImage || '',
-            vendorPhone: shop.phone || '',
-            vendorPlan: vPlan,
-            isSponsored,
-            sortWeight: (p.is_boosted ? 10 : 0) + planPriority
+      try {
+        // 1. Hydratation instantanée depuis IndexedDB (0 octet Supabase !)
+        const [cachedProds, cachedVendors, cachedBanners, metaSync, metaTotal] = await Promise.all([
+          pubIdbGetAll('products'),
+          pubIdbGetAll('vendors'),
+          pubIdbGetAll('banners'),
+          pubIdbGet('meta', 'lastSyncAt'),
+          pubIdbGet('meta', 'totalActiveCount')
+        ]);
+
+        if (metaSync?.value) pubLastSyncAt = metaSync.value;
+        if (metaTotal?.value) pubTotalActiveCount = metaTotal.value;
+        cachedVendors.forEach(v => { if (v?.id) vendorMap[v.id] = v; });
+
+        const validCached = cachedProds.filter(p => p && p.id && p.is_active !== false && (now - (p.lastUsedAt || p.cachedAt || 0) <= PUB_TTL_MS));
+        if (validCached.length > 0) {
+          pubEgressStats.cacheHitsProducts += validCached.length;
+          allProducts = validCached.map(mapPublicProductRow);
+          pubNextPage = Math.max(1, Math.ceil(allProducts.length / PUB_PAGE_SIZE));
+          if (cachedBanners.length > 0) {
+            bannersList = [...cachedBanners, ...defaultBanners];
+            renderBannerSlide();
+          }
+          updateStatsBar();
+          renderAllProducts();
+        }
+        updateOfflineUiWeb();
+
+        if (!isWebOnline() || !sb) {
+          if (allProducts.length === 0) {
+            document.getElementById('catalogue-grid').innerHTML =
+              '<p style="padding:24px; color:#92400e; background:#fef3c7; border-radius:12px;">📡 Mode hors connexion : aucun produit encore enregistré localement. Ouvrez le site une fois avec Internet pour enregistrer les produits automatiquement.</p>';
+          }
+          return;
+        }
+
+        // Éviter requêtes répétitives inutiles si synchronisé il y a moins de 60s
+        if (!forceSync && validCached.length > 0 && pubLastSyncAt && (now - pubLastSyncAt < PUB_SYNC_COOLDOWN_MS)) {
+          return;
+        }
+
+        // 2. Requête légère page 1 (20 produits métadonnées seules ~10 Ko) + bannières
+        const [{ data: pageRows, count: totalCount, error: prodErr }, { data: bannerRows }] = await Promise.all([
+          sb.from('products').select(PUB_META_COLS, { count: 'exact' }).eq('is_active', true).order('is_boosted', { ascending: false }).order('created_at', { ascending: false }).range(0, PUB_PAGE_SIZE - 1),
+          sb.from('reviews').select('id,product_id,comment,created_at').like('comment', `${BANNER_PREFIX}%`).order('created_at', { ascending: false }).limit(8)
+        ]);
+        if (prodErr) throw prodErr;
+        pubEgressStats.metaRequests += 2;
+        pubEgressStats.networkBytes += JSON.stringify({ pageRows, bannerRows }).length;
+
+        // Bannières
+        const customBanners = [];
+        (bannerRows || []).forEach(r => {
+          try {
+            const bData = JSON.parse(r.comment.slice(BANNER_PREFIX.length));
+            if (bData && bData.active !== false) customBanners.push({ id: r.id, ...bData, cachedAt: now, lastUsedAt: now });
+          } catch (e) {}
+        });
+        for (const cb of customBanners) await pubIdbPut('banners', cb);
+        bannersList = customBanners.length > 0 ? [...customBanners, ...defaultBanners] : [...defaultBanners];
+        if (bannerIndex >= bannersList.length) bannerIndex = 0;
+        renderBannerSlide();
+
+        // 3. Synchronisation incrémentale des autres produits déjà en cache (détection modifications/suppressions)
+        const latestById = new Map((pageRows || []).map(p => [p.id, p]));
+        const cachedById = new Map(validCached.map(p => [p.id, p]));
+        const otherCachedIds = validCached.map(p => p.id).filter(id => !latestById.has(id));
+        const otherServerById = new Map();
+        if (otherCachedIds.length > 0) {
+          const { data: statusRows } = await sb.from('products').select(PUB_META_COLS).in('id', otherCachedIds.slice(0, 100));
+          pubEgressStats.metaRequests += 1;
+          pubEgressStats.networkBytes += JSON.stringify(statusRows || []).length;
+          (statusRows || []).forEach(r => otherServerById.set(r.id, r));
+        }
+
+        // Purger du cache local les produits supprimés ou désactivés (Test 6)
+        for (const [cid] of cachedById) {
+          const srv = latestById.get(cid) || otherServerById.get(cid);
+          if (!srv || srv.is_active === false || (srv.expires_at && new Date(srv.expires_at).getTime() <= now)) {
+            await pubIdbDelete('products', cid);
+            await pubDeleteProductImages(cid);
+            cachedById.delete(cid);
+          }
+        }
+
+        const mergedRows = [...(pageRows || []), ...Array.from(otherServerById.values())].filter(
+          r => r.is_active !== false && (!r.expires_at || new Date(r.expires_at).getTime() > now)
+        );
+
+        await fetchLightVendorsForPublic(mergedRows.map(p => p.vendor_id));
+
+        const finalList = [];
+        for (const row of mergedRows) {
+          const prev = cachedById.get(row.id);
+          if (prev && prev.updated_at && row.updated_at && prev.updated_at !== row.updated_at) {
+            await pubDeleteProductImages(row.id);
+          }
+          const enriched = mapPublicProductRow(row);
+          const rec = {
+            ...enriched,
+            cachedAt: prev?.cachedAt || now,
+            lastUsedAt: now
           };
-        });
+          await pubIdbPut('products', rec);
+          finalList.push(rec);
+        }
 
-        // Mise à jour des compteurs en bas de page
-        const sponsoredCount = allProducts.filter(p => p.isSponsored).length;
-        document.getElementById('stat-products').textContent = allProducts.length;
-        document.getElementById('stat-sponsored').textContent = sponsoredCount;
-        document.getElementById('stat-vendors').textContent = (vendorsData || []).length;
+        allProducts = finalList;
+        pubTotalActiveCount = typeof totalCount === 'number' ? totalCount : allProducts.length;
+        pubNextPage = Math.max(1, Math.ceil(allProducts.length / PUB_PAGE_SIZE));
+        pubLastSyncAt = now;
+        await pubIdbPut('meta', { key: 'lastSyncAt', value: now });
+        await pubIdbPut('meta', { key: 'totalActiveCount', value: pubTotalActiveCount });
 
+        await fetchPublicReviewsAndFavsForBatch((pageRows || []).map(p => p.id));
+        updateStatsBar();
         renderAllProducts();
       } catch (err) {
         console.error('Erreur chargement marketplace:', err);
+        updateOfflineUiWeb();
       }
     }
 
+    async function loadMoreMarketplaceProducts() {
+      if (!isWebOnline() || pubLoadingMore) return;
+      if (pubTotalActiveCount > 0 && allProducts.length >= pubTotalActiveCount) return;
+      pubLoadingMore = true;
+      const btn = document.getElementById('load-more-btn');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Chargement de 20 produits...'; }
+
+      try {
+        const from = pubNextPage * PUB_PAGE_SIZE;
+        const to = from + PUB_PAGE_SIZE - 1;
+        const { data: rows, count, error } = await sb
+          .from('products')
+          .select(PUB_META_COLS, { count: 'exact' })
+          .eq('is_active', true)
+          .order('is_boosted', { ascending: false })
+          .order('created_at', { ascending: false })
+          .range(from, to);
+
+        if (error) throw error;
+        pubEgressStats.metaRequests += 1;
+        pubEgressStats.networkBytes += JSON.stringify(rows || []).length;
+
+        const now = Date.now();
+        const activeRows = (rows || []).filter(r => r.is_active !== false);
+        await fetchLightVendorsForPublic(activeRows.map(p => p.vendor_id));
+
+        const existingMap = new Map(allProducts.map(p => [p.id, p]));
+        for (const row of activeRows) {
+          const enriched = { ...mapPublicProductRow(row), cachedAt: now, lastUsedAt: now };
+          await pubIdbPut('products', enriched);
+          existingMap.set(row.id, enriched);
+        }
+        allProducts = Array.from(existingMap.values());
+        pubTotalActiveCount = typeof count === 'number' ? count : allProducts.length;
+        pubNextPage += 1;
+        await pubIdbPut('meta', { key: 'totalActiveCount', value: pubTotalActiveCount });
+
+        await fetchPublicReviewsAndFavsForBatch(activeRows.map(p => p.id));
+        updateStatsBar();
+        renderAllProducts();
+      } catch (e) {
+        console.error('Erreur pagination site public:', e);
+      } finally {
+        pubLoadingMore = false;
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function updateStatsBar() {
+      const sponsoredCount = allProducts.filter(p => p.isSponsored).length;
+      const elProd = document.getElementById('stat-products');
+      const elSpon = document.getElementById('stat-sponsored');
+      const elVend = document.getElementById('stat-vendors');
+      if (elProd) elProd.textContent = pubTotalActiveCount || allProducts.length;
+      if (elSpon) elSpon.textContent = sponsoredCount;
+      if (elVend) elVend.textContent = Object.keys(vendorMap).length || '...';
+    }
+
     function renderProductCard(p) {
-      const imgUrl = (p.images && p.images[0]) ? p.images[0] : 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=400';
+      const ver = String(p.updated_at || p.created_at || '');
+      const memImg = pubImgUrlMem.get(`pub_prod:${p.id}:0`)?.url;
+      const imgSrc = memImg || PUB_PLACEHOLDER_IMG;
       const priceFormatted = Number(p.price || 0).toLocaleString('fr-FR') + ' FCFA';
       const sponsoredHtml = p.isSponsored
         ? `<div class="badge-sponsored">⭐ Sponsorisé</div>`
@@ -1803,7 +2370,7 @@
       return `
         <div class="product-card ${p.isSponsored ? 'is-sponsored' : ''}">
           <div class="product-img-wrap" onclick="openProductDetailModal('${p.id}')">
-            <img src="${imgUrl}" alt="${escapeHtml(p.name)}" loading="lazy" />
+            <img src="${imgSrc}" data-lazy-pid="${escapeHtml(p.id)}" data-lazy-ver="${escapeHtml(ver)}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" />
             ${sponsoredHtml}
             <button class="btn-fav-card" onclick="event.stopPropagation(); toggleFavoriteWeb('${p.id}')" title="Ajouter aux favoris">
               ${isMyFav ? '❤️' : '🤍'}
@@ -1857,23 +2424,51 @@
         return matchQuery && matchCity && matchType;
       });
 
-      // Les produits sponsorisés / plans payants en avant sur le marché
       const sortedCatalogue = [...filtered].sort((a, b) => {
         if (a.isSponsored !== b.isSponsored) return a.isSponsored ? -1 : 1;
         if (b.sortWeight !== a.sortWeight) return b.sortWeight - a.sortWeight;
         return new Date(b.created_at) - new Date(a.created_at);
       });
 
-      document.getElementById('catalogue-count-label').textContent =
-        `${sortedCatalogue.length} produit(s) en direct • Produits sponsorisés affichés en priorité`;
+      const countLabel = document.getElementById('catalogue-count-label');
+      if (countLabel) {
+        if (!isWebOnline()) {
+          countLabel.textContent = `${sortedCatalogue.length} produit(s) disponibles hors connexion (cache local 30j)`;
+        } else {
+          const totalStr = pubTotalActiveCount > sortedCatalogue.length ? ` sur ${pubTotalActiveCount}` : '';
+          countLabel.textContent = `${sortedCatalogue.length}${totalStr} produit(s) chargés • Cache automatique 30j actif`;
+        }
+      }
 
       const catalogueGrid = document.getElementById('catalogue-grid');
       if (sortedCatalogue.length === 0) {
         catalogueGrid.innerHTML = '<p style="padding:20px; color:#666;">Aucun produit trouvé pour votre recherche.</p>';
       } else {
         catalogueGrid.innerHTML = sortedCatalogue.map(renderProductCard).join('');
+        observeLazyCardImages();
+      }
+
+      const loadMoreWrap = document.getElementById('load-more-wrap');
+      const loadMoreBtn = document.getElementById('load-more-btn');
+      if (loadMoreWrap && loadMoreBtn) {
+        const canLoadMore = isWebOnline() && !query && !city && typeFilter === 'all' && pubTotalActiveCount > allProducts.length;
+        loadMoreWrap.style.display = canLoadMore ? 'block' : 'none';
+        if (canLoadMore) {
+          loadMoreBtn.textContent = `➕ Charger plus de produits (${allProducts.length} / ${pubTotalActiveCount})`;
+        }
       }
     }
+
+    window.__marchePublicCacheDebug = {
+      getStats: async () => ({
+        cachedProducts: (await pubIdbGetAll('products')).length,
+        cachedImages: (await pubIdbGetAll('images_meta')).length,
+        egressStats: { ...pubEgressStats },
+        lastSyncAt: pubLastSyncAt
+      }),
+      runCleanup: pubRunProgressiveCleanup,
+      PUB_TTL_MS
+    };
 
     // ================= ACTIONS SUR LES CARTES : WHATSAPP, PARTAGER (AFFICHE + LIEN), CŒUR =================
     function openWhatsAppForProduct(productId) {
@@ -1900,7 +2495,9 @@
       window.location.href = `tel:${p.vendorPhone.replace(/\s+/g, '')}`;
     }
 
-    function buildProductPosterWeb(p) {
+    async function buildProductPosterWeb(p) {
+      const ver = String(p.updated_at || p.created_at || '');
+      const cachedPosterUrl = (await pubLoadProductImage(p.id, ver, 0)) || pubImgUrlMem.get(`pub_prod:${p.id}:0`)?.url;
       return new Promise((resolve) => {
         const canvas = document.createElement('canvas');
         canvas.width = 600;
@@ -1965,7 +2562,7 @@
 
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        img.src = (p.images && p.images[0]) ? p.images[0] : 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=600';
+        img.src = cachedPosterUrl || (p.images && p.images[0]) || PUB_PLACEHOLDER_IMG;
 
         img.onload = () => {
           ctx.drawImage(img, 0, 80, 600, 460);
@@ -2053,6 +2650,10 @@
     }
 
     async function toggleFavoriteWeb(productId) {
+      if (!isWebOnline()) {
+        alert(PUB_OFFLINE_MSG);
+        return;
+      }
       if (!currentUser) {
         openAuthModal('❤️ Connectez-vous pour ajouter ce produit à vos coups de cœur !');
         return;
@@ -2073,19 +2674,67 @@
       }
     }
 
+    async function ensureVendorShopBioLoaded(vendorId) {
+      if (!vendorId || !isWebOnline() || !sb) return;
+      if (profileMap[vendorId] && profileMap[vendorId]._bioLoaded) return;
+      try {
+        const { data: pr } = await sb.from('profiles').select('id,full_name,city,phone,bio,avatar_url,subscription_tier').eq('id', vendorId).maybeSingle();
+        if (pr) {
+          profileMap[vendorId] = { ...(profileMap[vendorId] || {}), ...pr, _bioLoaded: true };
+          const v = vendorMap[vendorId] || {};
+          const shop = parseShopInfo(profileMap[vendorId], v);
+          allProducts.forEach(item => {
+            if (String(item.vendor_id) === String(vendorId)) {
+              item.vendorName = shop.displayName || item.vendorName;
+              item.vendorShopName = shop.shopName || item.vendorShopName;
+              item.vendorShopCity = shop.shopCity || item.vendorShopCity;
+              item.vendorShopIndication = shop.shopIndication || item.vendorShopIndication;
+              item.vendorShopImage = shop.shopImage || item.vendorShopImage;
+            }
+          });
+        }
+      } catch (e) {}
+    }
+
     // ================= FENÊTRE MODERNE DE DÉTAIL PRODUIT (COMME DANS L'APP) =================
-    function openProductDetailModal(productId, selectedImgIndex = 0) {
-      const p = allProducts.find(item => String(item.id) === String(productId));
+    async function openProductDetailModal(productId, selectedImgIndex = 0) {
+      let p = allProducts.find(item => String(item.id) === String(productId));
+      // Résoudre un lien partagé ?product=ID même s'il n'est pas dans les 20 premiers produits chargés
+      if (!p) {
+        const cachedOne = await pubIdbGet('products', productId);
+        if (cachedOne) {
+          p = mapPublicProductRow(cachedOne);
+          allProducts.push(p);
+        } else if (isWebOnline() && sb) {
+          try {
+            const { data: oneRow } = await sb.from('products').select(PUB_META_COLS).eq('id', productId).eq('is_active', true).maybeSingle();
+            if (oneRow) {
+              await fetchLightVendorsForPublic([oneRow.vendor_id]);
+              p = { ...mapPublicProductRow(oneRow), cachedAt: Date.now(), lastUsedAt: Date.now() };
+              await pubIdbPut('products', p);
+              allProducts.push(p);
+            }
+          } catch (e) {}
+        }
+      }
       if (!p) return;
+      if (p.vendor_id) {
+        await ensureVendorShopBioLoaded(p.vendor_id);
+      }
       activeProductModalId = p.id;
       if (selectedImgIndex === 0) {
         trackGAEvent('view_item', { item_id: p.id, item_name: p.name, vendor_name: p.vendorName, value: Number(p.price || 0), currency: 'XOF' });
       }
+      // Renouveler la durée 30 jours du produit consulté
+      p.lastUsedAt = Date.now();
+      pubIdbPut('products', p).catch(() => {});
 
-      const imgs = (Array.isArray(p.images) && p.images.length > 0)
-        ? p.images
-        : ['https://images.unsplash.com/photo-1542838132-92c53300491e?w=600'];
-      const mainImg = imgs[selectedImgIndex] || imgs[0];
+      const ver = String(p.updated_at || p.created_at || '');
+      const resolvedMain = (await pubLoadProductImage(p.id, ver, selectedImgIndex)) || (p._cachedImages && p._cachedImages[selectedImgIndex]) || PUB_PLACEHOLDER_IMG;
+      const imgs = (Array.isArray(p._cachedImages) && p._cachedImages.length > 0)
+        ? p._cachedImages
+        : [resolvedMain];
+      const mainImg = imgs[selectedImgIndex] || resolvedMain;
 
       const pRev = productReviewsMap[p.id] || { count: 0, sum: 0, list: [] };
       const pAvg = pRev.count > 0 ? (pRev.sum / pRev.count).toFixed(1) : null;
@@ -2194,7 +2843,9 @@
 
                 <div style="background:#FDF6EC; padding:14px; border-radius:12px; border:1px solid #F5E6D3; margin-bottom:14px;">
                   <div style="font-size:26px; font-weight:900; color:#1A6B3C;">${Number(p.price || 0).toLocaleString('fr-FR')} FCFA</div>
-                  <div style="font-size:12px; color:#166534; font-weight:700; margin-top:4px;">✅ En stock • 📍 ${escapeHtml(p.city || 'Parakou')}</div>
+                  <div style="font-size:12px; color:${isWebOnline() ? '#166534' : '#b45309'}; font-weight:700; margin-top:4px;">
+                    ${isWebOnline() ? '✅ En stock' : '📦 Disponibilité à confirmer (hors connexion)'} • 📍 ${escapeHtml(p.city || 'Parakou')}
+                  </div>
                 </div>
 
                 <p style="font-size:13px; color:#475569; line-height:1.5; margin-bottom:16px;">
@@ -2261,6 +2912,10 @@
     }
 
     async function submitWebReview(productId, vendorId) {
+      if (!isWebOnline()) {
+        alert(PUB_OFFLINE_MSG);
+        return;
+      }
       if (!currentUser) {
         openAuthModal('⭐ Connectez-vous pour noter ce produit et publier votre avis.');
         return;
@@ -2282,12 +2937,13 @@
         alert('Erreur : ' + error.message);
         return;
       }
-      await loadMarketplaceData();
+      await loadMarketplaceData(true);
       openProductDetailModal(productId);
     }
 
     // ================= VISITER LA BOUTIQUE DU VENDEUR =================
-    function openVendorShopModal(vendorId) {
+    async function openVendorShopModal(vendorId) {
+      await ensureVendorShopBioLoaded(vendorId);
       const v = vendorMap[vendorId] || {};
       const pr = profileMap[vendorId] || {};
       const shop = parseShopInfo(pr, v);
@@ -2324,6 +2980,7 @@
         </div>
       `;
       document.getElementById('shop-modal').classList.add('open');
+      observeLazyCardImages();
     }
 
     // ================= SIGNALER CE PRODUIT (ENVOI AUX ADMINS RÉGIONAUX & SUPER ADMIN) =================
@@ -2331,7 +2988,7 @@
       const p = allProducts.find(item => String(item.id) === String(productId));
       if (!p) return;
       reportingProductId = p.id;
-      const img = (p.images && p.images[0]) ? p.images[0] : 'https://via.placeholder.com/60';
+      const img = pubImgUrlMem.get(`pub_prod:${p.id}:0`)?.url || (p.images && p.images[0]) || PUB_PLACEHOLDER_IMG;
       document.getElementById('report-product-summary').innerHTML = `
         <img src="${img}" style="width:48px; height:48px; border-radius:8px; object-fit:cover;" />
         <div>
@@ -2344,6 +3001,10 @@
     }
 
     async function submitProductReportWeb() {
+      if (!isWebOnline()) {
+        alert(PUB_OFFLINE_MSG);
+        return;
+      }
       const p = allProducts.find(item => String(item.id) === String(reportingProductId));
       if (!p) return;
       const reason = document.getElementById('report-reason').value;
@@ -2637,6 +3298,10 @@
 
     // ================= DISCUTER AVEC LE VENDEUR (PONT VERS L'APP) =================
     async function startDiscussionWithVendor(productId) {
+      if (!isWebOnline()) {
+        alert(PUB_OFFLINE_MSG);
+        return;
+      }
       const product = allProducts.find(p => String(p.id) === String(productId));
       if (!product) return;
 
@@ -2907,6 +3572,10 @@
     }
 
     async function publishVendorProduct() {
+      if (!isWebOnline()) {
+        alert(PUB_OFFLINE_MSG);
+        return;
+      }
       const name = document.getElementById('vp-name').value.trim();
       const price = parseInt(document.getElementById('vp-price').value, 10);
       const city = document.getElementById('vp-city').value.trim() || 'Parakou';
@@ -2963,7 +3632,7 @@
         document.getElementById('vp-desc').value = '';
         document.getElementById('vendor-add-form').style.display = 'none';
         await loadVendorProducts();
-        await loadMarketplaceData();
+        await loadMarketplaceData(true);
         alert('✅ Produit publié avec succès sur le site et dans l\'application !');
       } catch (err) {
         alert('❌ Erreur : ' + err.message);
@@ -2974,10 +3643,16 @@
     }
 
     async function DeleteVendorProduct(productId) {
+      if (!isWebOnline()) {
+        alert(PUB_OFFLINE_MSG);
+        return;
+      }
       if (!confirm('Supprimer ce produit ?')) return;
       await sb.from('products').delete().eq('id', productId);
+      await pubIdbDelete('products', productId);
+      await pubDeleteProductImages(productId);
       await loadVendorProducts();
-      await loadMarketplaceData();
+      await loadMarketplaceData(true);
     }
 
     // ================= PAIEMENT MTN MOMO (PLANS & BOOSTS) =================
@@ -3031,6 +3706,10 @@
     }
 
     async function submitPaymentProof() {
+      if (!isWebOnline()) {
+        alert(PUB_OFFLINE_MSG);
+        return;
+      }
       if (!currentUser || !currentPaymentContext) return;
       if (!currentScreenshotDataUrl) {
         alert('📸 Veuillez joindre la capture d\'écran de votre paiement MTN MoMo.');
