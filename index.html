@@ -916,10 +916,10 @@
           type="text"
           id="search-input"
           placeholder="Rechercher un produit, une boutique, une ville..."
-          oninput="renderAllProducts()"
+          oninput="onPublicSearchOrFilterChange()"
         />
       </div>
-      <select id="city-filter" class="filter-select" onchange="renderAllProducts()">
+      <select id="city-filter" class="filter-select" onchange="onPublicSearchOrFilterChange()">
         <option value="">📍 Toutes les villes</option>
         <option value="Parakou">Parakou</option>
         <option value="Cotonou">Cotonou</option>
@@ -929,7 +929,7 @@
         <option value="Bohicon">Bohicon</option>
         <option value="Natitingou">Natitingou</option>
       </select>
-      <select id="type-filter" class="filter-select" onchange="renderAllProducts()">
+      <select id="type-filter" class="filter-select" onchange="onPublicSearchOrFilterChange()">
         <option value="all">✨ Tous les produits (Sponsorisés en tête)</option>
         <option value="sponsored">⭐ Sponsorisés uniquement</option>
       </select>
@@ -2030,10 +2030,10 @@
             prodInMem._cachedImages = savedUrls;
             prodInMem.imageCount = savedUrls.length;
           }
-          req.resolvers.forEach(fn => fn(savedUrls[0] || null));
+          req.resolvers.forEach(r => r.resolve(savedUrls[r.index] || savedUrls[0] || null));
         }
       } catch (e) {
-        entries.forEach(([, req]) => req.resolvers.forEach(fn => fn(null)));
+        entries.forEach(([, req]) => req.resolvers.forEach(r => r.resolve(null)));
       }
     }
 
@@ -2046,7 +2046,7 @@
         if (!pubPendingImgBatch.has(productId)) {
           pubPendingImgBatch.set(productId, { version, resolvers: [] });
         }
-        pubPendingImgBatch.get(productId).resolvers.push(resolve);
+        pubPendingImgBatch.get(productId).resolvers.push({ index, resolve });
         if (!pubImgBatchTimer) pubImgBatchTimer = setTimeout(pubFlushImageBatch, 35);
       });
     }
@@ -2064,6 +2064,8 @@
         const url = await pubLoadProductImage(pid, ver, 0);
         if (url && document.body.contains(imgEl)) {
           imgEl.src = url;
+        } else if (!url) {
+          delete imgEl.dataset.loaded;
         }
       };
 
@@ -2408,6 +2410,93 @@
       `;
     }
 
+    let pubSearchTimer = null;
+    let pubLastRemoteFilterKey = '';
+    const pubVendorProductsLoaded = new Set();
+
+    function onPublicSearchOrFilterChange() {
+      renderAllProducts();
+      if (!isWebOnline() || !sb) return;
+      const query = (document.getElementById('search-input')?.value || '').trim();
+      const city = document.getElementById('city-filter')?.value || '';
+      const typeFilter = document.getElementById('type-filter')?.value || 'all';
+      if (!query && !city && typeFilter === 'all') return;
+
+      const filterKey = `${query.toLowerCase()}|${city}|${typeFilter}`;
+      if (filterKey === pubLastRemoteFilterKey) return;
+
+      if (pubSearchTimer) clearTimeout(pubSearchTimer);
+      pubSearchTimer = setTimeout(async () => {
+        pubLastRemoteFilterKey = filterKey;
+        try {
+          let qBuilder = sb
+            .from('products')
+            .select(PUB_META_COLS)
+            .eq('is_active', true)
+            .order('is_boosted', { ascending: false })
+            .order('created_at', { ascending: false })
+            .limit(40);
+          if (city) qBuilder = qBuilder.ilike('city', city);
+          if (typeFilter === 'sponsored') qBuilder = qBuilder.eq('is_boosted', true);
+          if (query) {
+            const safeQ = query.replace(/[,%()]/g, '');
+            if (safeQ) {
+              qBuilder = qBuilder.or(`name.ilike.%${safeQ}%,description.ilike.%${safeQ}%,city.ilike.%${safeQ}%`);
+            }
+          }
+          const { data: rows, error } = await qBuilder;
+          if (error || !Array.isArray(rows) || rows.length === 0) return;
+          pubEgressStats.metaRequests += 1;
+          pubEgressStats.networkBytes += JSON.stringify(rows).length;
+
+          const now = Date.now();
+          const activeRows = rows.filter(r => r.is_active !== false && (!r.expires_at || new Date(r.expires_at).getTime() > now));
+          await fetchLightVendorsForPublic(activeRows.map(p => p.vendor_id));
+
+          const existingMap = new Map(allProducts.map(p => [String(p.id), p]));
+          for (const row of activeRows) {
+            const enriched = { ...mapPublicProductRow(row), cachedAt: now, lastUsedAt: now };
+            await pubIdbPut('products', enriched);
+            existingMap.set(String(row.id), enriched);
+          }
+          allProducts = Array.from(existingMap.values());
+          await fetchPublicReviewsAndFavsForBatch(activeRows.map(p => p.id));
+          renderAllProducts();
+        } catch (e) {}
+      }, 320);
+    }
+
+    async function ensureVendorProductsLoaded(vendorId) {
+      if (!vendorId || !isWebOnline() || !sb || pubVendorProductsLoaded.has(String(vendorId))) return;
+      pubVendorProductsLoaded.add(String(vendorId));
+      try {
+        const { data: rows, error } = await sb
+          .from('products')
+          .select(PUB_META_COLS)
+          .eq('vendor_id', vendorId)
+          .eq('is_active', true)
+          .order('is_boosted', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(60);
+        if (error || !Array.isArray(rows) || rows.length === 0) return;
+        pubEgressStats.metaRequests += 1;
+        pubEgressStats.networkBytes += JSON.stringify(rows).length;
+        const now = Date.now();
+        const activeRows = rows.filter(r => r.is_active !== false && (!r.expires_at || new Date(r.expires_at).getTime() > now));
+        await fetchLightVendorsForPublic([vendorId]);
+        const existingMap = new Map(allProducts.map(p => [String(p.id), p]));
+        for (const row of activeRows) {
+          const prev = existingMap.get(String(row.id));
+          const enriched = { ...(prev || {}), ...mapPublicProductRow(row), cachedAt: prev?.cachedAt || now, lastUsedAt: now };
+          await pubIdbPut('products', enriched);
+          existingMap.set(String(row.id), enriched);
+        }
+        allProducts = Array.from(existingMap.values());
+      } catch (e) {
+        pubVendorProductsLoaded.delete(String(vendorId));
+      }
+    }
+
     function renderAllProducts() {
       const query = (document.getElementById('search-input')?.value || '').trim().toLowerCase();
       const city = document.getElementById('city-filter')?.value || '';
@@ -2719,7 +2808,12 @@
       }
       if (!p) return;
       if (p.vendor_id) {
+        await ensureVendorProductsLoaded(p.vendor_id);
         await ensureVendorShopBioLoaded(p.vendor_id);
+        p = allProducts.find(item => String(item.id) === String(productId)) || p;
+      }
+      if (!productReviewsMap[p.id] && isWebOnline() && sb) {
+        await fetchPublicReviewsAndFavsForBatch([p.id]);
       }
       activeProductModalId = p.id;
       if (selectedImgIndex === 0) {
@@ -2943,7 +3037,10 @@
 
     // ================= VISITER LA BOUTIQUE DU VENDEUR =================
     async function openVendorShopModal(vendorId) {
-      await ensureVendorShopBioLoaded(vendorId);
+      await Promise.all([
+        ensureVendorShopBioLoaded(vendorId),
+        ensureVendorProductsLoaded(vendorId)
+      ]);
       const v = vendorMap[vendorId] || {};
       const pr = profileMap[vendorId] || {};
       const shop = parseShopInfo(pr, v);
@@ -3551,7 +3648,7 @@
       }
 
       listEl.innerHTML = prods.map(p => {
-        const img = (p.images && p.images[0]) ? p.images[0] : 'https://via.placeholder.com/70';
+        const img = (p.images && p.images[0]) ? p.images[0] : PUB_PLACEHOLDER_IMG;
         return `
           <div style="display:flex; align-items:center; gap:12px; padding:12px; border:1px solid #e5e7eb; border-radius:12px; background:white; flex-wrap:wrap;">
             <img src="${img}" style="width:64px; height:64px; border-radius:10px; object-fit:cover;" />
