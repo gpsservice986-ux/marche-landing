@@ -507,35 +507,38 @@
     .product-actions-row {
       margin-top: auto;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       width: 100%;
     }
     .btn-row-discuss {
-      flex: 1.4;
+      flex: 1 1 78px;
+      min-width: 0;
       background: var(--c-green);
       color: white;
       border: none;
-      padding: 7px 6px;
+      padding: 7px 5px;
       border-radius: 8px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 4px;
+      gap: 3px;
       white-space: nowrap;
     }
     .btn-row-discuss:hover { background: var(--c-green-hover); }
     .btn-row-wa {
-      flex: 1;
+      flex: 1 1 76px;
+      min-width: 0;
       background: #25D366;
       color: white;
       border: none;
-      padding: 7px 6px;
+      padding: 7px 5px;
       border-radius: 8px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       cursor: pointer;
       display: flex;
@@ -545,17 +548,20 @@
       white-space: nowrap;
     }
     .btn-row-share {
+      flex: 0.9 1 68px;
+      min-width: 0;
       background: var(--c-gray-100);
       color: var(--c-gray-800);
       border: 1px solid var(--c-gray-200);
-      padding: 7px 8px;
+      padding: 7px 6px;
       border-radius: 8px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
+      gap: 3px;
       white-space: nowrap;
     }
 
@@ -2190,7 +2196,7 @@
         if (validCached.length > 0) {
           pubEgressStats.cacheHitsProducts += validCached.length;
           allProducts = validCached.map(mapPublicProductRow);
-          pubNextPage = Math.max(1, Math.ceil(allProducts.length / PUB_PAGE_SIZE));
+          pubNextPage = Math.max(1, pubNextPage);
           if (cachedBanners.length > 0) {
             bannersList = [...cachedBanners, ...defaultBanners];
             renderBannerSlide();
@@ -2281,14 +2287,15 @@
 
         allProducts = finalList;
         pubTotalActiveCount = typeof totalCount === 'number' ? totalCount : allProducts.length;
-        pubNextPage = Math.max(1, Math.ceil(allProducts.length / PUB_PAGE_SIZE));
+        pubNextPage = Math.max(1, pubNextPage);
         pubLastSyncAt = now;
         await pubIdbPut('meta', { key: 'lastSyncAt', value: now });
         await pubIdbPut('meta', { key: 'totalActiveCount', value: pubTotalActiveCount });
 
-        await fetchPublicReviewsAndFavsForBatch((pageRows || []).map(p => p.id));
         updateStatsBar();
         renderAllProducts();
+        // Charger les avis/favoris du lot en arrière-plan sans bloquer l'affichage
+        fetchPublicReviewsAndFavsForBatch((pageRows || []).map(p => p.id)).then(() => renderAllProducts()).catch(() => {});
       } catch (err) {
         console.error('Erreur chargement marketplace:', err);
         updateOfflineUiWeb();
@@ -2303,38 +2310,57 @@
       if (btn) { btn.disabled = true; btn.textContent = '⏳ Chargement de 20 produits...'; }
 
       try {
-        const from = pubNextPage * PUB_PAGE_SIZE;
-        const to = from + PUB_PAGE_SIZE - 1;
-        const { data: rows, count, error } = await sb
-          .from('products')
-          .select(PUB_META_COLS, { count: 'exact' })
-          .eq('is_active', true)
-          .order('is_boosted', { ascending: false })
-          .order('created_at', { ascending: false })
-          .range(from, to);
-
-        if (error) throw error;
-        pubEgressStats.metaRequests += 1;
-        pubEgressStats.networkBytes += JSON.stringify(rows || []).length;
-
         const now = Date.now();
-        const activeRows = (rows || []).filter(r => r.is_active !== false);
-        await fetchLightVendorsForPublic(activeRows.map(p => p.vendor_id));
+        const existingMap = new Map(allProducts.map(p => [String(p.id), p]));
+        let addedIds = [];
+        let reachedEnd = false;
 
-        const existingMap = new Map(allProducts.map(p => [p.id, p]));
-        for (const row of activeRows) {
-          const enriched = { ...mapPublicProductRow(row), cachedAt: now, lastUsedAt: now };
-          await pubIdbPut('products', enriched);
-          existingMap.set(row.id, enriched);
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const from = pubNextPage * PUB_PAGE_SIZE;
+          const to = from + PUB_PAGE_SIZE - 1;
+          const { data: rows, count, error } = await sb
+            .from('products')
+            .select(PUB_META_COLS, { count: 'exact' })
+            .eq('is_active', true)
+            .order('is_boosted', { ascending: false })
+            .order('created_at', { ascending: false })
+            .range(from, to);
+
+          if (error) throw error;
+          pubEgressStats.metaRequests += 1;
+          pubEgressStats.networkBytes += JSON.stringify(rows || []).length;
+          pubNextPage += 1;
+
+          const activeRows = (rows || []).filter(r => r.is_active !== false);
+          if (typeof count === 'number') pubTotalActiveCount = count;
+
+          await fetchLightVendorsForPublic(activeRows.map(p => p.vendor_id));
+          for (const row of activeRows) {
+            const sid = String(row.id);
+            const isNew = !existingMap.has(sid);
+            const prev = existingMap.get(sid);
+            const enriched = { ...(prev || {}), ...mapPublicProductRow(row), cachedAt: prev?.cachedAt || now, lastUsedAt: now };
+            await pubIdbPut('products', enriched);
+            existingMap.set(sid, enriched);
+            if (isNew) addedIds.push(row.id);
+          }
+
+          if (!rows || rows.length < PUB_PAGE_SIZE || (pubTotalActiveCount > 0 && from + rows.length >= pubTotalActiveCount)) {
+            reachedEnd = true;
+            break;
+          }
+          if (addedIds.length > 0) break;
         }
+
         allProducts = Array.from(existingMap.values());
-        pubTotalActiveCount = typeof count === 'number' ? count : allProducts.length;
-        pubNextPage += 1;
+        if (reachedEnd) pubTotalActiveCount = allProducts.length;
         await pubIdbPut('meta', { key: 'totalActiveCount', value: pubTotalActiveCount });
 
-        await fetchPublicReviewsAndFavsForBatch(activeRows.map(p => p.id));
         updateStatsBar();
         renderAllProducts();
+        if (addedIds.length > 0) {
+          fetchPublicReviewsAndFavsForBatch(addedIds).then(() => renderAllProducts()).catch(() => {});
+        }
       } catch (e) {
         console.error('Erreur pagination site public:', e);
       } finally {
@@ -3985,7 +4011,7 @@
             <span style="font-size:11px; font-weight:800; background:#F59E0B; color:#111; padding:3px 10px; border-radius:12px;">
               🤖 ANDROID (.APK OFFICIEL)
             </span>
-            <span style="font-size:11px; color:#92400e; font-weight:700;">~27 Mo • Téléchargement direct</span>
+            <span style="font-size:11px; color:#92400e; font-weight:700;">~5,6 Mo • Téléchargement direct</span>
           </div>
           <h4 style="font-size:15px; font-weight:800; color:#111; margin:6px 0 4px;">
             📦 Option 1 : Télécharger et installer le fichier Android (.APK)
