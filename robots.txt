@@ -1,0 +1,103 @@
+# robots.txt — Marché d'Aujourd'hui (Bénin Connect)
+# Objectif : autoriser la recherche (Google, Bing, moteurs IA) tout en bloquant l'entraînement des modèles IA.
+
+User-agent: Googlebot
+Allow: /
+Disallow: /espace-partenaires
+Disallow: /verifier/
+Disallow: /*?ref=
+Disallow: /*?admin=
+Disallow: /*?vendor=
+Disallow: /*?messages=
+Disallow: /*?auth=
+
+User-agent: Bingbot
+Allow: /
+Disallow: /espace-partenaires
+Disallow: /verifier/
+Disallow: /*?ref=
+Disallow: /*?admin=
+Disallow: /*?vendor=
+Disallow: /*?messages=
+Disallow: /*?auth=
+
+# Moteurs de recherche & citation IA (AUTORISÉS)
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /espace-partenaires
+Disallow: /verifier/
+Disallow: /*?ref=
+Disallow: /*?admin=
+Disallow: /*?vendor=
+Disallow: /*?messages=
+Disallow: /*?auth=
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /espace-partenaires
+Disallow: /verifier/
+Disallow: /*?ref=
+Disallow: /*?admin=
+Disallow: /*?vendor=
+Disallow: /*?messages=
+Disallow: /*?auth=
+
+User-agent: Claude-SearchBot
+Allow: /
+Disallow: /espace-partenaires
+Disallow: /verifier/
+Disallow: /*?ref=
+Disallow: /*?admin=
+Disallow: /*?vendor=
+Disallow: /*?messages=
+Disallow: /*?auth=
+
+User-agent: Claude-User
+Allow: /
+Disallow: /espace-partenaires
+Disallow: /verifier/
+Disallow: /*?ref=
+Disallow: /*?admin=
+Disallow: /*?vendor=
+Disallow: /*?messages=
+Disallow: /*?auth=
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /espace-partenaires
+Disallow: /verifier/
+Disallow: /*?ref=
+Disallow: /*?admin=
+Disallow: /*?vendor=
+Disallow: /*?messages=
+Disallow: /*?auth=
+
+User-agent: Perplexity-User
+Allow: /
+Disallow: /espace-partenaires
+Disallow: /verifier/
+Disallow: /*?ref=
+Disallow: /*?admin=
+Disallow: /*?vendor=
+Disallow: /*?messages=
+Disallow: /*?auth=
+
+# Robots d'entraînement de modèles IA (REFUSÉS)
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+# Règle générale pour les autres moteurs de recherche
+User-agent: *
+Allow: /
+Disallow: /espace-partenaires
+Disallow: /verifier/
+Disallow: /*?ref=
+Disallow: /*?admin=
+Disallow: /*?vendor=
+Disallow: /*?messages=
+Disallow: /*?auth=
+
+Sitemap: https://marche.benin-connect.com/sitemap.xml

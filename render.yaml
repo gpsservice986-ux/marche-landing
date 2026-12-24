@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: marche-benin-connect-seo
+    runtime: node
+    plan: free
+    buildCommand: "node --version"
+    startCommand: "node server.js"
+    healthCheckPath: /healthz
+    envVars:
+      - key: SITE_URL
+        value: https://marche.benin-connect.com
+      - key: SUPABASE_URL
+        value: https://ftgdgigvxjekpevujbdi.supabase.co
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SEO_CACHE_TTL_SECONDS
+        value: "300"
+      - key: SEO_PRODUCT_TTL_SECONDS
+        value: "180"
+      - key: SEO_IMAGE_CACHE_MB
+        value: "25"
+      - key: SEO_MIN_CATEGORY_PRODUCTS
+        value: "2"
+      - key: SEO_MIN_CITY_PRODUCTS
+        value: "3"
+      - key: SEO_MIN_COMBO_PRODUCTS
+        value: "2"

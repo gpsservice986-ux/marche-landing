@@ -1,6 +1,6 @@
 // Service Worker — Site Public Marché d'Aujourd'hui (marche.benin-connect.com)
 // Permet l'ouverture complète hors connexion + préserve le cache 30 jours des images produits
-const SHELL_CACHE = 'marche-landing-shell-v2';
+const SHELL_CACHE = 'marche-landing-shell-v3';
 const IMAGE_CACHE = 'marche-landing-ext-img-v1';
 const PROTECTED = [SHELL_CACHE, IMAGE_CACHE, 'marche-public-images-v1'];
 
@@ -42,13 +42,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Ne jamais intercepter les fichiers SEO dynamiques ou images serveur
+  if (
+    url.pathname === '/robots.txt' ||
+    url.pathname.startsWith('/sitemap') ||
+    url.pathname.startsWith('/img/product/') ||
+    url.pathname === '/healthz'
+  ) {
+    return;
+  }
+
   // Navigation HTML : Réseau d'abord, repli hors connexion sur cache
   if (req.mode === 'navigate') {
+    const isRootHome = url.pathname === '/' || url.pathname === '/index.html';
+    const hasQuery = Boolean(url.search);
     event.respondWith(
       fetch(req)
         .then((res) => {
           const ct = (res && res.headers && res.headers.get('content-type')) || '';
-          if (res && res.ok && ct.includes('text/html')) {
+          if (isRootHome && !hasQuery && res && res.ok && ct.includes('text/html')) {
             caches.open(SHELL_CACHE).then((c) => c.put('/index.html', res.clone())).catch(() => {});
           }
           return res;

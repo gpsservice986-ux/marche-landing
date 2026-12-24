@@ -23,16 +23,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
   <!-- SEO -->
+  <!-- SEO_HEAD_START -->
   <title>Marché d'Aujourd'hui — Bénin Connect | La marketplace en direct du Bénin</title>
   <meta name="description" content="Achetez et vendez en direct au Bénin. Produits en temps réel, vendeurs vérifiés, messagerie synchronisée avec l'application Marché d'Aujourd'hui." />
   <meta name="keywords" content="marketplace bénin, acheter bénin, vendre bénin, parakou, cotonou, marché bénin connect, marché d'aujourd'hui" />
-  <link rel="canonical" href="https://marche.benin-connect.com" />
+  <link rel="canonical" href="https://marche.benin-connect.com/" />
 
   <!-- Open Graph -->
+  <meta property="og:site_name" content="Marché d'Aujourd'hui" />
   <meta property="og:title" content="Marché d'Aujourd'hui — Bénin Connect" />
   <meta property="og:description" content="Découvrez les produits publiés en direct sur l'application, discutez avec les vendeurs et gérez votre boutique." />
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="fr_BJ" />
+  <meta property="og:url" content="https://marche.benin-connect.com/" />
+  <meta property="og:image" content="https://marche.benin-connect.com/img/og-default.svg" />
+  <!-- SEO_HEAD_END -->
+  <!-- SEO_INIT_DATA -->
 
   <!-- Favicon -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛒</text></svg>" />
@@ -46,7 +52,7 @@
   <script>
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js').catch(function() {});
+        navigator.serviceWorker.register('/sw.js').catch(function() {});
       });
     }
   </script>
@@ -856,6 +862,74 @@
         box-shadow: 0 0 0 9px rgba(74, 222, 128, 0.12), 0 0 20px #4ade80;
       }
     }
+
+    /* ================= BLOCS SEO SSR (PRODUIT, CATÉGORIES, VILLES) ================= */
+    .banner-wrap[data-seo-secondary="1"] { display: none; }
+    .seo-ssr-product, .seo-ssr-collection, .seo-ssr-notfound {
+      background: #ffffff;
+      border: 1px solid var(--c-gray-200);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow-sm);
+    }
+    .seo-breadcrumb {
+      font-size: 12.5px;
+      color: var(--c-gray-500);
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .seo-breadcrumb a { color: var(--c-green); font-weight: 700; text-decoration: none; }
+    .seo-breadcrumb a:hover { text-decoration: underline; }
+    .seo-product-layout {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 22px;
+      align-items: start;
+    }
+    .seo-product-media img {
+      width: 100%;
+      max-height: 440px;
+      object-fit: cover;
+      border-radius: 12px;
+      background: #f0fdf4;
+    }
+    .seo-product-thumbs { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .seo-product-thumbs img { width: 76px; height: 76px; object-fit: cover; border-radius: 8px; border: 1px solid var(--c-gray-200); }
+    .seo-product-title { font-size: 24px; font-weight: 900; color: var(--c-gray-900); line-height: 1.25; margin-bottom: 10px; }
+    .seo-product-price { font-size: 28px; font-weight: 900; color: var(--c-green); margin-bottom: 12px; }
+    .seo-unit { font-size: 14px; font-weight: 600; color: var(--c-gray-500); }
+    .seo-product-meta { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--c-gray-700); margin-bottom: 14px; padding: 12px; background: var(--c-bg); border-radius: 12px; border: 1px solid #f5e6d3; }
+    .seo-product-meta a { color: var(--c-green); font-weight: 700; text-decoration: none; }
+    .seo-product-description { margin-bottom: 16px; }
+    .seo-product-description h2 { font-size: 15px; font-weight: 800; margin-bottom: 6px; color: var(--c-gray-900); }
+    .seo-product-description p { font-size: 14.5px; line-height: 1.6; color: var(--c-gray-700); }
+    .seo-product-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+    .seo-related { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--c-gray-200); }
+    .seo-related h2 { font-size: 17px; font-weight: 800; margin-bottom: 12px; }
+    .seo-related-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+    .seo-related-card { display: flex; flex-direction: column; border: 1px solid var(--c-gray-200); border-radius: 12px; overflow: hidden; text-decoration: none; color: inherit; background: #fff; }
+    .seo-related-card img { width: 100%; height: 125px; object-fit: cover; background: #f0fdf4; }
+    .seo-related-info { padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+    .seo-related-info span { color: var(--c-green); font-weight: 800; }
+    .seo-related-info small { color: var(--c-gray-500); font-size: 11.5px; }
+    .seo-collection-header h1, .seo-ssr-notfound h1 { font-size: 24px; font-weight: 900; color: var(--c-gray-900); margin-bottom: 8px; }
+    .seo-collection-header p, .seo-ssr-notfound p { font-size: 14px; color: var(--c-gray-600); line-height: 1.5; margin-bottom: 8px; }
+    .seo-collection-count { color: var(--c-green); margin-bottom: 16px; }
+    .seo-directory { margin-top: 20px; background: #ffffff; border: 1px solid var(--c-gray-200); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow-sm); }
+    .seo-dir-block + .seo-dir-block { margin-top: 14px; }
+    .seo-dir-block h2, .seo-dir-block h3 { font-size: 14px; font-weight: 800; color: var(--c-gray-900); margin-bottom: 8px; }
+    .seo-chip-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .seo-chip { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 50px; background: var(--c-green-pale); border: 1px solid var(--c-green-border); color: var(--c-green); text-decoration: none; font-size: 12.5px; font-weight: 700; }
+    .seo-chip span { color: var(--c-gray-500); font-weight: 600; }
+    .seo-chip:hover { background: var(--c-green); color: #fff; }
+    .seo-chip:hover span { color: #d1fae5; }
+    .seo-chip-sub { background: #fff7ed; border-color: #fed7aa; color: #9a3412; }
+    .seo-empty { padding: 18px; background: var(--c-gray-50); border-radius: 12px; font-size: 14px; color: var(--c-gray-700); }
+    .seo-empty a { color: var(--c-green); font-weight: 700; }
   </style>
 </head>
 <body>
@@ -863,7 +937,7 @@
   <!-- ================= ENTÊTE PROPRE (STYLE APP) ================= -->
   <header id="nav">
     <div class="nav-inner">
-      <a href="#" class="nav-logo">
+      <a href="/" class="nav-logo">
         <span class="nav-logo-emoji">🛒</span>
         <div>
           <div class="nav-logo-name">Marché d'Aujourd'hui</div>
@@ -970,6 +1044,9 @@
   <!-- ================= CONTENU PRINCIPAL (PRODUITS EN COLONNES COMME SUR L'APP) ================= -->
   <main class="main-wrap">
 
+    <!-- SEO_PRODUCT_SLOT_START -->
+    <!-- SEO_PRODUCT_SLOT_END -->
+
     <section id="catalogue">
       <div id="offline-banner-web" style="display:none; margin-bottom:14px; padding:12px 16px; border-radius:14px; background:#fef3c7; border:1px solid #f59e0b; color:#92400e; font-size:12.5px; line-height:1.45;">
         <strong style="display:block; margin-bottom:3px;">📡 Mode hors connexion — Produits enregistrés localement</strong>
@@ -982,7 +1059,9 @@
         </div>
       </div>
       <div id="catalogue-grid" class="products-grid">
+        <!-- SEO_CATALOG_SLOT_START -->
         <p style="padding: 30px; color: #666;">⏳ Chargement des produits...</p>
+        <!-- SEO_CATALOG_SLOT_END -->
       </div>
       <div id="load-more-wrap" style="text-align:center; padding:22px 0 8px; display:none;">
         <button id="load-more-btn" class="btn btn-green" style="padding:12px 26px; font-size:13px;" onclick="loadMoreMarketplaceProducts()">
@@ -1023,6 +1102,9 @@
         </div>
       </div>
     </section>
+
+    <!-- SEO_DIRECTORY_SLOT_START -->
+    <!-- SEO_DIRECTORY_SLOT_END -->
 
   </main>
 
@@ -1464,9 +1546,9 @@
       }
       await loadMarketplaceData(false);
 
-      // Ouvrir un produit partagé en paramètre ?product=ID
-      const sharedProdId = urlParams.get('product');
-      if (sharedProdId) {
+      // Ouvrir un produit partagé en paramètre ?product=ID ou via URL SEO /produit/...
+      const sharedProdId = urlParams.get('product') || window.__SEO_INITIAL_PRODUCT_ID__ || '';
+      if (sharedProdId && !document.getElementById('seo-ssr-product')) {
         setTimeout(() => openProductDetailModal(sharedProdId), 500);
       }
 
@@ -2595,7 +2677,7 @@
         alert("Ce vendeur n'a pas encore renseigné de numéro WhatsApp. Utilisez le bouton « 💬 Discuter » pour lui écrire directement dans l'application !");
         return;
       }
-      const prodUrl = `${window.location.origin}${window.location.pathname}?product=${p.id}`;
+      const prodUrl = `${window.location.origin}/?product=${p.id}`;
       const text = `🔗 Cliquez ici pour voir le produit sur le marché :\n${prodUrl}\n\nBonjour ${p.vendorName || ''}, je suis intéressé par votre produit "${p.name}" (${Number(p.price || 0).toLocaleString()} FCFA) vu sur Marché d'Aujourd'hui. Est-il disponible ?`;
       window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`, '_blank');
     }
@@ -2702,7 +2784,7 @@
       const p = allProducts.find(item => String(item.id) === String(productId));
       if (!p) return;
       trackGAEvent('share', { method: 'poster_link', content_type: 'product', item_id: p.id, item_name: p.name });
-      const shareUrl = `${window.location.origin}${window.location.pathname}?product=${p.id}`;
+      const shareUrl = `${window.location.origin}/?product=${p.id}`;
       const shareText = `🔗 Cliquez ici pour voir ce produit sur le marché :\n${shareUrl}\n\n🛍️ Découvrez "${p.name}" à ${Number(p.price || 0).toLocaleString('fr-FR')} FCFA (${p.vendorName || 'Boutique'} - ${p.city || 'Parakou'}) sur Marché d'Aujourd'hui !`;
       const fileName = `affiche-${(p.name || 'produit').replace(/[^a-zA-Z0-9]/g, '-').toLowerCase()}.png`;
 
@@ -2952,7 +3034,7 @@
             <!-- Colonne Droite : Infos Produit + Actions + Carte Boutique + Signaler -->
             <div style="display:flex; flex-direction:column; gap:14px;">
               <div style="background:white; padding:18px; border-radius:14px; border:1px solid #e2e8f0;">
-                <h1 style="font-size:20px; font-weight:900; color:#111; margin-bottom:8px;">${escapeHtml(p.name)}</h1>
+                <h2 style="font-size:20px; font-weight:900; color:#111; margin-bottom:8px;">${escapeHtml(p.name)}</h2>
 
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; font-size:12px;">
                   <span style="color:#F59E0B; font-weight:800;">⭐ ${pAvg ? `${pAvg}/5` : 'Nouveau'}</span>

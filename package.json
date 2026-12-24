@@ -1,0 +1,14 @@
+{
+  "name": "marche-landing-seo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SSR SEO server and marketplace frontend for Marché d'Aujourd'hui (marche.benin-connect.com)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node scripts/verify-seo.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
