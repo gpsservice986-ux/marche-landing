@@ -370,8 +370,8 @@ async function handleCategoryPage(req, res, catSlugRaw, citySlugRaw = null) {
     ? `${category.name} à vendre à ${cityInfo.name}`
     : `${category.name} à vendre au Bénin`;
   const intro = cityInfo
-    ? `Découvrez ${matching.length} annonce${matching.length > 1 ? 's' : ''} active${matching.length > 1 ? 's' : ''} dans la catégorie ${category.name} à ${cityInfo.name}, Bénin, publiée${matching.length > 1 ? 's' : ''} directement par des vendeurs locaux.`
-    : `Parcourez ${matching.length} annonce${matching.length > 1 ? 's' : ''} active${matching.length > 1 ? 's' : ''} dans la catégorie ${category.name} au Bénin sur ${SITE_SHORT_NAME}.`;
+    ? `Découvrez les annonces disponibles dans la catégorie ${category.name} à ${cityInfo.name}, Bénin, publiées directement par des vendeurs locaux.`
+    : `Parcourez les annonces disponibles dans la catégorie ${category.name} au Bénin sur ${SITE_SHORT_NAME}.`;
   const title = `${heading} | ${SITE_SHORT_NAME}`;
 
   const breadcrumbs = [
@@ -390,12 +390,12 @@ async function handleCategoryPage(req, res, catSlugRaw, citySlugRaw = null) {
       .forEach((cb) => {
         siblingLinks.push({
           href: `/categorie/${encodeURIComponent(cb.categorySlug)}/${encodeURIComponent(cb.citySlug)}`,
-          label: `${category.name} à ${cb.cityName} (${cb.count})`
+          label: `${category.name} à ${cb.cityName}`
         });
       });
   } else {
     siblingLinks.push({ href: `/categorie/${encodeURIComponent(category.slug)}`, label: `Tout ${category.name} au Bénin` });
-    siblingLinks.push({ href: `/ville/${encodeURIComponent(cityInfo.slug)}`, label: `Tout à ${cityInfo.name} (${cityInfo.count})` });
+    siblingLinks.push({ href: `/ville/${encodeURIComponent(cityInfo.slug)}`, label: `Tout à ${cityInfo.name}` });
   }
 
   const firstImg = matching[0] ? buildProductImageUrl(matching[0].id, 0, matching[0].updated_at || matching[0].created_at || '') : DEFAULT_OG_IMAGE;
@@ -462,7 +462,7 @@ async function handleCityPage(req, res, citySlugRaw) {
   const pathUrl = `/ville/${encodeURIComponent(cityInfo.slug)}`;
   const canonicalUrl = `${SITE_URL}${pathUrl}`;
   const heading = `Acheter et vendre à ${cityInfo.name}, Bénin`;
-  const intro = `Retrouvez ${matching.length} annonce${matching.length > 1 ? 's' : ''} active${matching.length > 1 ? 's' : ''} à ${cityInfo.name} au Bénin : vendeurs locaux, prix en FCFA et mise en relation directe.`;
+  const intro = `Retrouvez les annonces disponibles à ${cityInfo.name} au Bénin : vendeurs locaux, prix en FCFA et mise en relation directe.`;
   const title = `${heading} | ${SITE_SHORT_NAME}`;
 
   const breadcrumbs = [
@@ -475,7 +475,7 @@ async function handleCityPage(req, res, citySlugRaw) {
     .slice(0, 10)
     .map((cb) => ({
       href: `/categorie/${encodeURIComponent(cb.categorySlug)}/${encodeURIComponent(cb.citySlug)}`,
-      label: `${cb.categoryName} à ${cityInfo.name} (${cb.count})`
+      label: `${cb.categoryName} à ${cityInfo.name}`
     }));
 
   const firstImg = matching[0] ? buildProductImageUrl(matching[0].id, 0, matching[0].updated_at || matching[0].created_at || '') : DEFAULT_OG_IMAGE;

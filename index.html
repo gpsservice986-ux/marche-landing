@@ -1065,12 +1065,12 @@
       </div>
       <div id="load-more-wrap" style="text-align:center; padding:22px 0 8px; display:none;">
         <button id="load-more-btn" class="btn btn-green" style="padding:12px 26px; font-size:13px;" onclick="loadMoreMarketplaceProducts()">
-          ➕ Charger plus de produits
+          Voir plus d'annonces
         </button>
       </div>
     </section>
 
-    <!-- ================= FONCTIONS DU BAS : ESPACE VENDEUR & STATISTIQUES EN DIRECT ================= -->
+    <!-- ================= FONCTIONS DU BAS : ESPACE VENDEUR & APPLICATION MOBILE ================= -->
     <section class="bottom-bridge-bar">
       <div>
         <h3 style="font-size:18px; font-weight:900; margin-bottom:6px;">🏪 Espace Vendeur & Application Mobile</h3>
@@ -1084,21 +1084,6 @@
           <button class="btn" style="padding:12px 22px; font-size:14px; background:#FFCC00; color:#111827; font-weight:800; border:none;" onclick="openInstallAppModal()">
             📲 Télécharger l'Application (.APK)
           </button>
-        </div>
-      </div>
-
-      <div class="bottom-stats">
-        <div class="bottom-stat-box">
-          <strong id="stat-products">...</strong>
-          <span>Produits actifs en direct</span>
-        </div>
-        <div class="bottom-stat-box">
-          <strong id="stat-sponsored">...</strong>
-          <span>Produits sponsorisés ⭐</span>
-        </div>
-        <div class="bottom-stat-box">
-          <strong id="stat-vendors">...</strong>
-          <span>Vendeurs connectés</span>
         </div>
       </div>
     </section>
@@ -2389,7 +2374,7 @@
       if (pubTotalActiveCount > 0 && allProducts.length >= pubTotalActiveCount) return;
       pubLoadingMore = true;
       const btn = document.getElementById('load-more-btn');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Chargement de 20 produits...'; }
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Chargement...'; }
 
       try {
         const now = Date.now();
@@ -2452,13 +2437,8 @@
     }
 
     function updateStatsBar() {
-      const sponsoredCount = allProducts.filter(p => p.isSponsored).length;
-      const elProd = document.getElementById('stat-products');
-      const elSpon = document.getElementById('stat-sponsored');
-      const elVend = document.getElementById('stat-vendors');
-      if (elProd) elProd.textContent = pubTotalActiveCount || allProducts.length;
-      if (elSpon) elSpon.textContent = sponsoredCount;
-      if (elVend) elVend.textContent = Object.keys(vendorMap).length || '...';
+      // Compteurs publics volontairement masqués sur l'interface publique.
+      // Les données internes (pubTotalActiveCount, vendorMap, etc.) restent actives pour la pagination et le cache.
     }
 
     function renderProductCard(p) {
@@ -2630,10 +2610,9 @@
       const countLabel = document.getElementById('catalogue-count-label');
       if (countLabel) {
         if (!isWebOnline()) {
-          countLabel.textContent = `${sortedCatalogue.length} produit(s) disponibles hors connexion (cache local 30j)`;
+          countLabel.textContent = 'Annonces disponibles hors connexion';
         } else {
-          const totalStr = pubTotalActiveCount > sortedCatalogue.length ? ` sur ${pubTotalActiveCount}` : '';
-          countLabel.textContent = `${sortedCatalogue.length}${totalStr} produit(s) chargés • Cache automatique 30j actif`;
+          countLabel.textContent = "Les produits sponsorisés et plans payants s'affichent en avant";
         }
       }
 
@@ -2651,7 +2630,7 @@
         const canLoadMore = isWebOnline() && !query && !city && typeFilter === 'all' && pubTotalActiveCount > allProducts.length;
         loadMoreWrap.style.display = canLoadMore ? 'block' : 'none';
         if (canLoadMore) {
-          loadMoreBtn.textContent = `➕ Charger plus de produits (${allProducts.length} / ${pubTotalActiveCount})`;
+          loadMoreBtn.textContent = "Voir plus d'annonces";
         }
       }
     }
