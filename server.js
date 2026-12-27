@@ -133,6 +133,7 @@ function renderTemplate({ headTags, productSlot = '', catalogSlot = null, direct
 
   if (hideDefaultBanner) {
     html = html.replace('class="banner-wrap"', 'class="banner-wrap" data-seo-secondary="1"');
+    html = html.replace('<section id="catalogue">', '<section id="catalogue" data-seo-secondary="1">');
   }
 
   return html;
@@ -248,6 +249,7 @@ async function handleProductPage(req, res, productId, { requestedPath = '/' } = 
   const html = renderTemplate({
     headTags,
     productSlot,
+    catalogSlot: '',
     directorySlot,
     initialProductId: requestedPath.startsWith('/produit/') ? product.id : null,
     hideDefaultBanner: true
@@ -255,6 +257,7 @@ async function handleProductPage(req, res, productId, { requestedPath = '/' } = 
 
   return sendResponse(req, res, 200, {
     'Content-Type': 'text/html; charset=utf-8',
+    'Link': `<${canonicalUrl}>; rel="canonical"`,
     'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600'
   }, html);
 }
@@ -299,10 +302,15 @@ async function handleHomepage(req, res, urlObj) {
     directorySlot
   });
 
-  return sendResponse(req, res, 200, {
+  const canonicalUrl = `${SITE_URL}/`;
+  const headers = {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': hasPrivateQuery ? 'no-store' : 'public, max-age=60, s-maxage=300, stale-while-revalidate=600'
-  }, html);
+  };
+  if (!hasPrivateQuery) {
+    headers['Link'] = `<${canonicalUrl}>; rel="canonical"`;
+  }
+  return sendResponse(req, res, 200, headers, html);
 }
 
 async function handleCategoryPage(req, res, catSlugRaw, citySlugRaw = null) {
@@ -424,11 +432,15 @@ async function handleCategoryPage(req, res, catSlugRaw, citySlugRaw = null) {
     eligibleCities: taxonomy.eligibleCities
   });
 
-  const html = renderTemplate({ headTags, productSlot, directorySlot: '', hideDefaultBanner: true });
-  return sendResponse(req, res, 200, {
+  const html = renderTemplate({ headTags, productSlot, catalogSlot: '', directorySlot: '', hideDefaultBanner: true });
+  const headers = {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600'
-  }, html);
+  };
+  if (isIndexable) {
+    headers['Link'] = `<${canonicalUrl}>; rel="canonical"`;
+  }
+  return sendResponse(req, res, 200, headers, html);
 }
 
 async function handleCityPage(req, res, citySlugRaw) {
@@ -504,11 +516,15 @@ async function handleCityPage(req, res, citySlugRaw) {
     eligibleCities: taxonomy.eligibleCities
   });
 
-  const html = renderTemplate({ headTags, productSlot, directorySlot: '', hideDefaultBanner: true });
-  return sendResponse(req, res, 200, {
+  const html = renderTemplate({ headTags, productSlot, catalogSlot: '', directorySlot: '', hideDefaultBanner: true });
+  const headers = {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600'
-  }, html);
+  };
+  if (isIndexable) {
+    headers['Link'] = `<${canonicalUrl}>; rel="canonical"`;
+  }
+  return sendResponse(req, res, 200, headers, html);
 }
 
 async function handleSitemapIndex(req, res) {
@@ -707,6 +723,19 @@ const server = http.createServer(async (req, res) => {
     const imgMatch = pathname.match(/^\/img\/product\/([^/]+)\/(\d+)(?:\.(?:jpg|jpeg|png|webp))?$/i);
     if (imgMatch) {
       return await handleProductImage(req, res, decodeURIComponent(imgMatch[1]), imgMatch[2]);
+    }
+
+    if (pathname === '/partials/app-modals.html') {
+      try {
+        const modalHtml = fs.readFileSync(path.join(ROOT_DIR, 'partials', 'app-modals.html'));
+        return sendResponse(req, res, 200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'X-Robots-Tag': 'noindex, nofollow, noarchive',
+          'Cache-Control': 'private, max-age=3600'
+        }, modalHtml);
+      } catch (e) {
+        return sendResponse(req, res, 404, { 'Content-Type': 'text/plain; charset=utf-8' }, 'Not Found');
+      }
     }
 
     if (STATIC_WHITELIST.has(pathname)) {

@@ -1,6 +1,6 @@
 // Service Worker — Site Public Marché d'Aujourd'hui (marche.benin-connect.com)
 // Permet l'ouverture complète hors connexion + préserve le cache 30 jours des images produits
-const SHELL_CACHE = 'marche-landing-shell-v3';
+const SHELL_CACHE = 'marche-landing-shell-v4';
 const IMAGE_CACHE = 'marche-landing-ext-img-v1';
 const PROTECTED = [SHELL_CACHE, IMAGE_CACHE, 'marche-public-images-v1'];
 
@@ -42,11 +42,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Ne jamais intercepter les fichiers SEO dynamiques ou images serveur
+  // Ne jamais intercepter les fichiers SEO dynamiques, modales privées ou images serveur
   if (
     url.pathname === '/robots.txt' ||
     url.pathname.startsWith('/sitemap') ||
     url.pathname.startsWith('/img/product/') ||
+    url.pathname.startsWith('/partials/') ||
     url.pathname === '/healthz'
   ) {
     return;

@@ -8,7 +8,7 @@
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
     gtag('config', 'G-GD8BWE9155', {
-      page_title: "Marché d'Aujourd'hui — Bénin Connect",
+      page_title: document.title || "Marché d'Aujourd'hui — Bénin Connect",
       page_location: window.location.href
     });
     function trackGAEvent(eventName, params = {}) {
@@ -865,7 +865,8 @@
     }
 
     /* ================= BLOCS SEO SSR (PRODUIT, CATÉGORIES, VILLES) ================= */
-    .banner-wrap[data-seo-secondary="1"] { display: none; }
+    .banner-wrap[data-seo-secondary="1"],
+    #catalogue[data-seo-secondary="1"] { display: none; }
     .seo-ssr-product, .seo-ssr-collection, .seo-ssr-notfound {
       background: #ffffff;
       border: 1px solid var(--c-gray-200);
@@ -1189,207 +1190,8 @@
     </div>
   </div>
 
-  <!-- ================= MODAL 1 : AUTHENTIFICATION (CONNEXION / INSCRIPTION) ================= -->
-  <div id="auth-modal" class="modal-overlay" onclick="closeModal('auth-modal')">
-    <div class="modal-card" onclick="event.stopPropagation()">
-      <div class="modal-header">
-        <h3 id="auth-modal-title">👤 Connexion / Inscription</h3>
-        <button class="modal-close" onclick="closeModal('auth-modal')">✕</button>
-      </div>
-      <div class="modal-body">
-        <div id="auth-context-notice" style="display:none; background:#fff7ed; border-left:4px solid #F4830A; padding:10px 12px; border-radius:8px; font-size:13px; color:#9a3412; margin-bottom:14px; font-weight:600;"></div>
-
-        <div class="tabs-bar">
-          <button id="tab-login" class="tab-btn active" onclick="switchAuthTab('login')">Connexion</button>
-          <button id="tab-register" class="tab-btn" onclick="redirectToRegisterApp()">Créer mon compte</button>
-        </div>
-
-        <div id="auth-register-fields" style="display:none;">
-          <div class="form-group">
-            <label>Nom complet *</label>
-            <input type="text" id="auth-name" class="form-input" placeholder="Ex: votre nom" />
-          </div>
-          <div class="form-group">
-            <label>Téléphone WhatsApp / Mobile *</label>
-            <input type="tel" id="auth-phone" class="form-input" placeholder="Ex: +229 01 XX XX XX XX" />
-          </div>
-          <div class="form-group">
-            <label>Type de compte *</label>
-            <select id="auth-role" class="form-input">
-              <option value="client">🛒 Acheteur / Client (pour discuter et commander)</option>
-              <option value="vendeur">🏪 Vendeur / Commerçant (pour publier des produits)</option>
-              <option value="prestataire">🔧 Prestataire de services</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>🎁 Code d'invitation / Parrain (facultatif)</label>
-            <input type="text" id="auth-referral-code" class="form-input" placeholder="Ex: REF-5B522F82" style="text-transform:uppercase;" />
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label>Adresse Email *</label>
-          <input type="email" id="auth-email" class="form-input" placeholder="votre@email.com" />
-        </div>
-        <div class="form-group">
-          <label>Mot de passe *</label>
-          <input type="password" id="auth-password" class="form-input" placeholder="••••••••" />
-        </div>
-
-        <div id="auth-error" style="display:none; padding:10px 12px; border-radius:8px; background:#fee2e2; color:#b91c1c; font-size:13px; font-weight:600; margin-bottom:12px;"></div>
-
-        <button id="auth-submit-btn" class="btn btn-green" style="width:100%; padding:13px; font-size:15px;" onclick="submitAuth()">
-          ✅ Se connecter
-        </button>
-
-        <div style="text-align:center; margin-top:14px; font-size:13px; color:#4b5563;">
-          Pas encore inscrit ?
-          <button type="button" onclick="redirectToRegisterApp()" style="background:none; border:none; color:#1A6B3C; font-weight:800; cursor:pointer; text-decoration:underline; font-size:13px; padding:0; margin-left:4px;">
-            Créer mon compte →
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= MODAL 2 : ESPACE VENDEUR (TABLEAU DE BORD & PRODUITS) ================= -->
-  <div id="vendor-modal" class="modal-overlay" onclick="closeModal('vendor-modal')">
-    <div class="modal-card wide" onclick="event.stopPropagation()">
-      <div class="modal-header">
-        <h3>🏪 Mon Espace Vendeur — Synchronisé avec l'Application</h3>
-        <button class="modal-close" onclick="closeModal('vendor-modal')">✕</button>
-      </div>
-      <div class="modal-body">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#f0fdf4; border:1px solid #bbf7d0; padding:14px 16px; border-radius:14px; margin-bottom:18px;">
-          <div>
-            <div style="font-weight:800; font-size:15px; color:#1A6B3C;" id="vendor-welcome-name">Boutique Vendeur</div>
-            <div style="font-size:12px; color:#4b5563;" id="vendor-plan-badge">Plan actuel : Gratuit</div>
-          </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-green" onclick="toggleAddProductForm()">➕ Publier un produit</button>
-            <button class="btn btn-outline" onclick="openMessagesCenter()">💬 Voir mes messages</button>
-            <button class="btn" style="background:#fee2e2; color:#dc2626;" onclick="logoutUser()">🚪 Déconnexion</button>
-          </div>
-        </div>
-
-        <!-- Formulaire d'ajout rapide de produit -->
-        <div id="vendor-add-form" style="display:none; background:#f9fafb; border:1px solid #e5e7eb; border-radius:16px; padding:18px; margin-bottom:20px;">
-          <h4 style="margin-bottom:12px; color:#1A6B3C;">➕ Publier un nouveau produit (visible sur le site et l'application)</h4>
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px;">
-            <div class="form-group">
-              <label>Nom du produit *</label>
-              <input type="text" id="vp-name" class="form-input" placeholder="Ex: Sac de riz 50kg" />
-            </div>
-            <div class="form-group">
-              <label>Prix (FCFA) *</label>
-              <input type="number" id="vp-price" class="form-input" placeholder="Ex: 25000" />
-            </div>
-            <div class="form-group">
-              <label>Ville *</label>
-              <input type="text" id="vp-city" class="form-input" value="Parakou" />
-            </div>
-          </div>
-          <div class="form-group">
-            <label>Description</label>
-            <textarea id="vp-desc" class="form-input" rows="2" placeholder="Décrivez votre produit..."></textarea>
-          </div>
-          <div class="form-group">
-            <label>📷 Photo du produit *</label>
-            <input type="file" id="vp-photo" accept="image/*" class="form-input" />
-          </div>
-          <button id="vp-submit-btn" class="btn btn-green" onclick="publishVendorProduct()">✅ Publier maintenant</button>
-        </div>
-
-        <h4 style="margin-bottom:12px; font-size:15px;">📦 Mes produits publiés (<span id="vendor-products-count">0</span>)</h4>
-        <div id="vendor-products-list" style="display:flex; flex-direction:column; gap:10px;"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= MODAL 3 : MESSAGERIE EN DIRECT (SYNCHRONISÉE APP) ================= -->
-  <div id="chat-modal" class="modal-overlay" onclick="closeModal('chat-modal')">
-    <div class="modal-card wide" onclick="event.stopPropagation()">
-      <div class="modal-header">
-        <h3>💬 Messagerie Directe (Synchronisée avec l'Application)</h3>
-        <button class="modal-close" onclick="closeModal('chat-modal')">✕</button>
-      </div>
-      <div class="modal-body">
-        <div class="chat-layout">
-          <div class="chat-sidebar" id="chat-conv-list">
-            <p style="padding:16px; font-size:13px; color:#666;">Chargement...</p>
-          </div>
-          <div class="chat-main">
-            <div id="chat-active-header" style="padding:12px 16px; background:white; border-bottom:1px solid #e5e7eb; font-weight:800; font-size:14px; color:#1A6B3C;">
-              Sélectionnez une discussion
-            </div>
-            <div class="chat-messages" id="chat-messages-box">
-              <p style="text-align:center; color:#888; margin-top:40px; font-size:13px;">
-                Vos messages envoyés ici arrivent directement dans l'application mobile du vendeur.
-              </p>
-            </div>
-            <div class="chat-input-row">
-              <input
-                type="text"
-                id="chat-input"
-                class="form-input"
-                placeholder="Écrivez votre message au vendeur..."
-                onkeydown="if(event.key==='Enter') sendChatMessage()"
-              />
-              <button class="btn btn-green" onclick="sendChatMessage()">Envoyer ➤</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= MODAL 4 : PAIEMENT MTN MOMO + CAPTURE D'ÉCRAN ================= -->
-  <div id="payment-modal" class="modal-overlay" onclick="closeModal('payment-modal')">
-    <div class="modal-card" onclick="event.stopPropagation()">
-      <div class="modal-header">
-        <h3 id="pay-modal-title">💳 Paiement MTN Mobile Money</h3>
-        <button class="modal-close" onclick="closeModal('payment-modal')">✕</button>
-      </div>
-      <div class="modal-body">
-        <div style="background:linear-gradient(145deg, #FFCC00, #f5b800); border-radius:16px; padding:16px; margin-bottom:16px; color:#003366;">
-          <div style="font-weight:900; font-size:16px; margin-bottom:10px;">📱 MTN Mobile Money (Bénin)</div>
-          <div style="background:rgba(255,255,255,0.92); border-radius:12px; padding:12px;">
-            <div style="display:flex; justify-content:space-between; padding:4px 0; font-size:13px;">
-              <span>Numéro MTN :</span>
-              <strong>+229 01 52 96 60 26</strong>
-            </div>
-            <div style="display:flex; justify-content:space-between; padding:4px 0; font-size:13px;">
-              <span>Bénéficiaire :</span>
-              <strong>JOINO TAMEGNON</strong>
-            </div>
-            <div style="display:flex; justify-content:space-between; padding:4px 0; font-size:14px;">
-              <span>Montant à envoyer :</span>
-              <strong id="pay-modal-amount" style="color:#1A6B3C;">2 000 FCFA</strong>
-            </div>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label>📱 Votre numéro de dépôt (optionnel)</label>
-          <input type="tel" id="pay-sender-phone" class="form-input" placeholder="Ex: +229 01 XX XX XX XX" />
-        </div>
-
-        <div class="form-group">
-          <label>📸 Joindre la capture d'écran de preuve de paiement *</label>
-          <input type="file" id="pay-screenshot-input" accept="image/*" class="form-input" onchange="previewPaymentScreenshot(event)" />
-          <img id="pay-screenshot-preview" style="display:none; margin-top:10px; max-height:200px; border-radius:10px; border:2px solid #16a34a; margin-left:auto; margin-right:auto;" alt="Preuve" />
-        </div>
-
-        <p style="font-size:12px; color:#4b5569; background:#f8fafc; padding:10px; border-radius:8px; border-left:4px solid #1A6B3C; margin-bottom:14px;">
-          ⚡ Dès que l'administrateur valide votre capture dans l'application, votre plan ou boost est activé automatiquement !
-        </p>
-
-        <button id="pay-submit-btn" class="btn btn-green" style="width:100%; padding:13px; font-size:15px;" onclick="submitPaymentProof()">
-          ✅ Envoyer la preuve de paiement
-        </button>
-      </div>
-    </div>
-  </div>
+  <!-- Les fenêtres opérationnelles (connexion, vendeur, messagerie, paiement) sont chargées à la demande -->
+  <div id="app-modals-root"></div>
 
   <!-- ================= LOGIQUE SUPABASE EN TEMPS RÉEL ================= -->
   <script>
@@ -2504,6 +2306,15 @@
     const pubVendorProductsLoaded = new Set();
 
     function onPublicSearchOrFilterChange() {
+      const catSection = document.getElementById('catalogue');
+      const hasActiveFilter = Boolean(
+        (document.getElementById('search-input')?.value || '').trim() ||
+        (document.getElementById('city-filter')?.value || '') ||
+        ((document.getElementById('type-filter')?.value || 'all') !== 'all')
+      );
+      if (catSection && hasActiveFilter) {
+        catSection.removeAttribute('data-seo-secondary');
+      }
       renderAllProducts();
       if (!isWebOnline() || !sb) return;
       const query = (document.getElementById('search-input')?.value || '').trim();
@@ -3274,9 +3085,45 @@
       }
     }
 
-    function openAuthModal(noticeText = '', defaultRole = 'client', defaultMode = null) {
+    let _appModalsLoaded = false;
+    let _appModalsPromise = null;
+    async function ensureAppModalsLoaded() {
+      if (_appModalsLoaded || document.getElementById('auth-modal')) {
+        _appModalsLoaded = true;
+        return true;
+      }
+      if (_appModalsPromise) return _appModalsPromise;
+      _appModalsPromise = fetch('/partials/app-modals.html', { credentials: 'same-origin' })
+        .then((res) => {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.text();
+        })
+        .then((html) => {
+          const root = document.getElementById('app-modals-root');
+          if (root) root.innerHTML = html;
+          _appModalsLoaded = true;
+          return true;
+        })
+        .catch((err) => {
+          console.error('Erreur chargement modales:', err);
+          _appModalsPromise = null;
+          return false;
+        });
+      return _appModalsPromise;
+    }
+
+    async function openAuthModal(noticeText = '', defaultRole = 'client', defaultMode = null) {
       if (defaultMode === 'register') {
         redirectToRegisterApp();
+        return;
+      }
+      if (noticeText && (noticeText.includes('invité') || noticeText.includes('Créez votre compte'))) {
+        redirectToRegisterApp();
+        return;
+      }
+      const ok = await ensureAppModalsLoaded();
+      if (!ok) {
+        alert('Connexion temporairement indisponible. Vérifiez votre connexion Internet.');
         return;
       }
       const notice = document.getElementById('auth-context-notice');
@@ -3291,10 +3138,6 @@
       const refInput = document.getElementById('auth-referral-code');
       if (refInput) {
         refInput.value = localStorage.getItem('pendingReferralCode') || '';
-      }
-      if (noticeText && (noticeText.includes('invité') || noticeText.includes('Créez votre compte'))) {
-        redirectToRegisterApp();
-        return;
       }
       switchAuthTab('login');
       document.getElementById('auth-modal').classList.add('open');
@@ -3565,7 +3408,11 @@
         openAuthModal('💬 Connectez-vous pour accéder à votre messagerie synchronisée avec l\'application.');
         return;
       }
-
+      const ok = await ensureAppModalsLoaded();
+      if (!ok) {
+        alert('Messagerie temporairement indisponible.');
+        return;
+      }
       document.getElementById('chat-modal').classList.add('open');
       const listEl = document.getElementById('chat-conv-list');
       listEl.innerHTML = '<p style="padding:14px; font-size:13px;">⏳ Chargement...</p>';
@@ -3700,6 +3547,11 @@
         return;
       }
 
+      const ok = await ensureAppModalsLoaded();
+      if (!ok) {
+        alert('Espace vendeur temporairement indisponible.');
+        return;
+      }
       document.getElementById('vendor-modal').classList.add('open');
       await fetchCurrentProfile();
       const name = currentProfile?.full_name || currentUser.email;
@@ -3841,15 +3693,30 @@
     }
 
     // ================= PAIEMENT MTN MOMO (PLANS & BOOSTS) =================
-    function copyMtnNumber() {
-      navigator.clipboard?.writeText('+2290152966026');
-      alert('✅ Numéro MTN MoMo copié : +229 01 52 96 60 26 (Joino Tamegnon)');
+    async function copyMtnNumber() {
+      const ok = await ensureAppModalsLoaded();
+      if (!ok) {
+        alert('Module de paiement temporairement indisponible.');
+        return;
+      }
+      const numDisplay = (document.getElementById('pay-momo-number')?.textContent || '').trim();
+      const nameDisplay = (document.getElementById('pay-momo-name')?.textContent || '').trim();
+      const numRaw = numDisplay.replace(/\s+/g, '');
+      if (numRaw) {
+        navigator.clipboard?.writeText(numRaw);
+        alert(`✅ Numéro MTN MoMo copié : ${numDisplay}${nameDisplay ? ` (${nameDisplay})` : ''}`);
+      }
     }
 
-    function openPlanPayment(planId, planName, price) {
+    async function openPlanPayment(planId, planName, price) {
       if (!currentUser) {
         pendingActionAfterAuth = { type: 'payment', planId, planName, price };
         openAuthModal(`💳 Connectez-vous à votre compte vendeur pour activer le Plan ${planName}.`, 'vendeur');
+        return;
+      }
+      const ok = await ensureAppModalsLoaded();
+      if (!ok) {
+        alert('Module de paiement temporairement indisponible.');
         return;
       }
       currentPaymentContext = {
@@ -3866,7 +3733,12 @@
       document.getElementById('payment-modal').classList.add('open');
     }
 
-    function openBoostPayment(productId, productName, boostDays, price) {
+    async function openBoostPayment(productId, productName, boostDays, price) {
+      const ok = await ensureAppModalsLoaded();
+      if (!ok) {
+        alert('Module de paiement temporairement indisponible.');
+        return;
+      }
       currentPaymentContext = {
         type: 'boost',
         productId,

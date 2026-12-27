@@ -61,13 +61,25 @@ async function run() {
       const bc = schemas.find((s) => s['@type'] === 'BreadcrumbList');
       assert(prod, 'Manque JSON-LD Product');
       assert(bc, 'Manque JSON-LD BreadcrumbList');
+      const expectedCanon = `https://marche.benin-connect.com/?product=${TARGET_PRODUCT_ID}`;
+      assert.strictEqual(res.headers.get('link'), `<${expectedCanon}>; rel="canonical"`, 'Manque header HTTP Link canonical');
+      assert.strictEqual(prod['@id'], `${expectedCanon}#product`, 'Manque @id Product');
+      assert(prod.mainEntityOfPage && prod.mainEntityOfPage['@id'] === expectedCanon, 'Manque mainEntityOfPage');
+      assert.strictEqual(prod.url, expectedCanon, 'JSON-LD url != canonical');
+      assert.strictEqual(prod.offers.url, expectedCanon, 'Offer url != canonical');
+      assert.strictEqual(prod.offers['@id'], `${expectedCanon}#offer`, 'Manque @id Offer');
       assert.strictEqual(prod.offers.priceCurrency, 'XOF');
       assert.strictEqual(prod.offers.price, 3500);
       assert.strictEqual(prod.offers.availability, 'https://schema.org/InStock');
       assert.strictEqual(prod.aggregateRating, undefined, 'Ne doit PAS inventer aggregateRating quand 0 avis');
       assert(!prod.offers.seller || !prod.offers.seller.email, 'Ne doit pas exposer email vendeur');
       assert(!prod.offers.seller || !prod.offers.seller.telephone, 'Ne doit pas exposer telephone vendeur');
-      return `HTTP 200, 1 H1, JSON-LD Product+BreadcrumbList, XOF 3500, no fake rating`;
+      assert(!html.includes('id="auth-modal"'), 'auth-modal ne doit pas être dans le HTML public initial');
+      assert(!html.includes('id="vendor-modal"'), 'vendor-modal ne doit pas être dans le HTML public initial');
+      assert(!html.includes('id="chat-modal"'), 'chat-modal ne doit pas être dans le HTML public initial');
+      assert(!html.includes('id="payment-modal"'), 'payment-modal ne doit pas être dans le HTML public initial');
+      assert(!html.includes('+229 01 52 96 60 26'), 'Numéro MTN ne doit pas être dans le HTML public initial');
+      return `HTTP 200, 1 H1, Link+canonical+og:url+@id+mainEntityOfPage, XOF 3500, modales privées retirées`;
     });
 
     // 2. Descriptive SEO slug route
@@ -219,7 +231,13 @@ async function run() {
       assert.strictEqual(rRef.status, 200);
       assert((await rRef.text()).includes('noindex, nofollow'));
       assert.strictEqual(rRef.headers.get('cache-control'), 'no-store');
-      return 'inactif=410, inexistant=404, invalide=404, route=404, ?ref=noindex+no-store';
+
+      const rPart = await fetch(`${base}/partials/app-modals.html`);
+      assert.strictEqual(rPart.status, 200);
+      assert((rPart.headers.get('x-robots-tag') || '').includes('noindex'));
+      const partHtml = await rPart.text();
+      assert(partHtml.includes('id="auth-modal"') && partHtml.includes('id="vendor-modal"') && partHtml.includes('id="chat-modal"') && partHtml.includes('id="payment-modal"'));
+      return 'inactif=410, inexistant=404, invalide=404, route=404, ?ref=noindex+no-store, /partials/app-modals.html=200 noindex';
     });
 
     // 10. Cache verification

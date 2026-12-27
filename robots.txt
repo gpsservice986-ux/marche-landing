@@ -3,6 +3,7 @@
 
 User-agent: Googlebot
 Allow: /
+Disallow: /partials/
 Disallow: /espace-partenaires
 Disallow: /verifier/
 Disallow: /*?ref=
@@ -10,6 +11,11 @@ Disallow: /*?admin=
 Disallow: /*?vendor=
 Disallow: /*?messages=
 Disallow: /*?auth=
+
+User-agent: Googlebot-Image
+Allow: /
+Allow: /img/
+Disallow: /partials/
 
 User-agent: Bingbot
 Allow: /
@@ -92,6 +98,7 @@ Disallow: /
 # Règle générale pour les autres moteurs de recherche
 User-agent: *
 Allow: /
+Disallow: /partials/
 Disallow: /espace-partenaires
 Disallow: /verifier/
 Disallow: /*?ref=
