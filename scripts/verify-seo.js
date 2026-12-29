@@ -120,6 +120,10 @@ async function run() {
       assert(html.includes('href="/?product='), 'Manque liens produits HTML');
       assert(html.includes('href="/categorie/meubles"'), 'Manque lien catégorie Meubles');
       assert(html.includes('href="/ville/parakou"'), 'Manque lien ville Parakou');
+      assert(html.includes('href="/categories"'), 'Manque lien hub /categories');
+      assert(html.includes('href="/villes"'), 'Manque lien hub /villes');
+      const homeProdIds = new Set([...html.matchAll(/href="\/\?product=([0-9a-f-]{36})"/gi)].map((m) => m[1]));
+      assert(homeProdIds.size >= 40, `Attendu >= 40 liens produits sur accueil, trouvé ${homeProdIds.size}`);
       assert(!html.includes('⏳ Chargement des produits...'), 'Le placeholder de chargement ne doit plus être visible au premier HTML');
       const schemas = extractJsonLdBlocks(html);
       assert(schemas.some((s) => s['@type'] === 'WebSite'));
@@ -140,22 +144,59 @@ async function run() {
       assert(idxXml.includes('/sitemap-categories.xml'));
       assert(idxXml.includes('/sitemap-products.xml'));
 
+      const pagesRes = await fetch(`${base}/sitemap-pages.xml`);
+      assert.strictEqual(pagesRes.status, 200);
+      const pagesXml = await pagesRes.text();
+      assert(pagesXml.includes('<loc>https://marche.benin-connect.com/</loc>'));
+      assert(pagesXml.includes('<loc>https://marche.benin-connect.com/categories</loc>'));
+      assert(pagesXml.includes('<loc>https://marche.benin-connect.com/villes</loc>'));
+      for (const hub of ['/categories', '/villes']) {
+        const hr = await fetch(`${base}${hub}`);
+        assert.strictEqual(hr.status, 200, `${hub} != 200`);
+        const hh = await hr.text();
+        assert.strictEqual(countTag(hh, 'h1'), 1, `${hub} doit avoir 1 H1`);
+        assert(hh.includes(`<link rel="canonical" href="https://marche.benin-connect.com${hub}"`));
+      }
+
       const catRes = await fetch(`${base}/sitemap-categories.xml`);
       const catXml = await catRes.text();
       assert(catXml.includes('/categorie/meubles'));
       assert(catXml.includes('/ville/parakou'));
       assert(!catXml.includes('/categorie/agriculture'), 'Catégorie 1 produit ne doit pas être dans le sitemap');
+      assert(!/<loc>\s*<\/loc>|<url>\s*<\/url>/.test(catXml), 'Aucune balise loc/url vide dans sitemap-categories');
 
       const prodRes = await fetch(`${base}/sitemap-products.xml`);
       const prodXml = await prodRes.text();
       assert(prodXml.includes('xmlns:image='));
       assert(prodXml.includes('<image:loc>'));
+      assert(!prodXml.includes('<image:caption>'), 'image:caption déprécié retiré');
+      assert(!prodXml.includes('<image:title>'), 'image:title déprécié retiré');
+      assert(!prodXml.includes('/categorie/'), 'Aucune URL catégorie dans sitemap-products.xml');
+      assert(!prodXml.includes('/ville/'), 'Aucune URL ville dans sitemap-products.xml');
+      assert(!/<loc>\s*<\/loc>|<url>\s*<\/url>/.test(prodXml), 'Aucune balise loc/url vide dans sitemap-products');
       assert(!prodXml.includes(INACTIVE_PRODUCT_ID), 'Produit inactif exclu du sitemap');
       const locs = [...prodXml.matchAll(/<loc>https:\/\/marche\.benin-connect\.com\/\?product=([0-9a-f-]+)<\/loc>/gi)].map((m) => m[1]);
       sitemapProductIds = locs;
       assert(locs.length >= 1, 'Aucun produit dans sitemap-products.xml');
       assert(locs.includes(TARGET_PRODUCT_ID), 'Produit cible manquant dans sitemap');
-      return `${locs.length} produits actifs dans sitemap-products.xml + images + catégories éligibles`;
+
+      // Vérifier le blindage anti-URL vide/invalide/doublon dans buildUrlsetXml
+      const { buildUrlsetXml, buildSitemapIndexXml } = require('../lib/seo-core');
+      const guarded = buildUrlsetXml([
+        { loc: '' },
+        { loc: '   ' },
+        { loc: 'not-a-url' },
+        { loc: 'https://marche.benin-connect.com/' },
+        { loc: 'https://marche.benin-connect.com/' }
+      ]);
+      assert.strictEqual((guarded.match(/<url>/g) || []).length, 1, 'buildUrlsetXml doit rejeter vides/invalides/doublons');
+      const guardedIdx = buildSitemapIndexXml([
+        { loc: '' },
+        { loc: 'bad' },
+        { loc: 'https://marche.benin-connect.com/sitemap-pages.xml' }
+      ]);
+      assert.strictEqual((guardedIdx.match(/<sitemap>/g) || []).length, 1, 'buildSitemapIndexXml doit rejeter vides/invalides');
+      return `${locs.length} produits actifs dans sitemap-products.xml + 3 pages publiques + catégories + blindage XML OK`;
     });
 
     // 6. Test 3 other products from sitemap

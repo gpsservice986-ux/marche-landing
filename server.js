@@ -14,6 +14,8 @@ const {
   MIN_CITY_PRODUCTS,
   MIN_COMBO_PRODUCTS,
   SITEMAP_PAGE_SIZE,
+  isValidUUID,
+  isProductPubliclyActive,
   formatIsoDate,
   slugify,
   safeJsonForScript,
@@ -29,6 +31,7 @@ const {
   buildProductCardLinkHtml,
   buildHomepageJsonLd,
   buildNavDirectoryHtml,
+  buildHubSsrHtml,
   buildCollectionSsrHtml,
   buildCollectionJsonLd,
   buildNotFoundHtml,
@@ -271,7 +274,7 @@ async function handleHomepage(req, res, urlObj) {
     taxonomy = { products: [], categoryMap: new Map(), eligibleCategories: [], eligibleCities: [], eligibleCombos: [] };
   }
 
-  const topProducts = taxonomy.products.slice(0, 20);
+  const topProducts = taxonomy.products.slice(0, 50);
   const catalogSlot = topProducts.length > 0
     ? topProducts.map((p) => buildProductCardLinkHtml(p, taxonomy.categoryMap)).join('\n')
     : '<p style="padding: 30px; color: #666;">⏳ Chargement des produits...</p>';
@@ -527,6 +530,122 @@ async function handleCityPage(req, res, citySlugRaw) {
   return sendResponse(req, res, 200, headers, html);
 }
 
+async function handleCategoriesHubPage(req, res) {
+  const taxonomy = await getSeoTaxonomy();
+  const canonicalUrl = `${SITE_URL}/categories`;
+  const heading = "Toutes les catégories — Marché d'Aujourd'hui";
+  const intro = "Parcourez toutes les catégories de produits disponibles au Bénin sur Marché d'Aujourd'hui : téléphones, meubles, cuisine, boissons, mode, santé, sport et plus.";
+  const breadcrumbs = [
+    { name: 'Accueil', path: '/', url: `${SITE_URL}/` },
+    { name: 'Catégories', path: '/categories', url: canonicalUrl }
+  ];
+  const links = taxonomy.eligibleCategories.map((c) => ({
+    href: `/categorie/${encodeURIComponent(c.slug)}`,
+    label: `${c.emoji ? `${c.emoji} ` : ''}${c.name}`
+  }));
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: breadcrumbs.map((b, idx) => ({ '@type': 'ListItem', position: idx + 1, name: b.name, item: b.url }))
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: heading,
+      description: intro,
+      url: canonicalUrl,
+      inLanguage: 'fr-BJ',
+      mainEntity: {
+        '@type': 'ItemList',
+        numberOfItems: links.length,
+        itemListElement: links.map((l, idx) => ({ '@type': 'ListItem', position: idx + 1, url: `${SITE_URL}${l.href}`, name: l.label }))
+      }
+    }
+  ];
+  const headTags = buildSeoHeadTags({
+    title: `${heading} | ${SITE_SHORT_NAME}`,
+    description: intro,
+    canonicalUrl,
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE,
+    ogImageAlt: heading,
+    robots: links.length > 0 ? 'index, follow, max-image-preview:large' : 'noindex, follow',
+    jsonLd
+  });
+  const productSlot = buildHubSsrHtml({
+    heading,
+    intro,
+    breadcrumbs,
+    links,
+    emptyMessage: 'Aucune catégorie active pour le moment.'
+  });
+  const html = renderTemplate({ headTags, productSlot, catalogSlot: '', directorySlot: '', hideDefaultBanner: true });
+  return sendResponse(req, res, 200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Link': `<${canonicalUrl}>; rel="canonical"`,
+    'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600'
+  }, html);
+}
+
+async function handleCitiesHubPage(req, res) {
+  const taxonomy = await getSeoTaxonomy();
+  const canonicalUrl = `${SITE_URL}/villes`;
+  const heading = "Toutes les villes au Bénin — Marché d'Aujourd'hui";
+  const intro = "Découvrez les localités du Bénin où les vendeurs publient des annonces actives en direct sur Marché d'Aujourd'hui.";
+  const breadcrumbs = [
+    { name: 'Accueil', path: '/', url: `${SITE_URL}/` },
+    { name: 'Villes', path: '/villes', url: canonicalUrl }
+  ];
+  const links = taxonomy.eligibleCities.map((c) => ({
+    href: `/ville/${encodeURIComponent(c.slug)}`,
+    label: `📍 ${c.name}`
+  }));
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: breadcrumbs.map((b, idx) => ({ '@type': 'ListItem', position: idx + 1, name: b.name, item: b.url }))
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: heading,
+      description: intro,
+      url: canonicalUrl,
+      inLanguage: 'fr-BJ',
+      mainEntity: {
+        '@type': 'ItemList',
+        numberOfItems: links.length,
+        itemListElement: links.map((l, idx) => ({ '@type': 'ListItem', position: idx + 1, url: `${SITE_URL}${l.href}`, name: l.label }))
+      }
+    }
+  ];
+  const headTags = buildSeoHeadTags({
+    title: `${heading} | ${SITE_SHORT_NAME}`,
+    description: intro,
+    canonicalUrl,
+    ogType: 'website',
+    ogImage: DEFAULT_OG_IMAGE,
+    ogImageAlt: heading,
+    robots: links.length > 0 ? 'index, follow, max-image-preview:large' : 'noindex, follow',
+    jsonLd
+  });
+  const productSlot = buildHubSsrHtml({
+    heading,
+    intro,
+    breadcrumbs,
+    links,
+    emptyMessage: 'Aucune ville active pour le moment.'
+  });
+  const html = renderTemplate({ headTags, productSlot, catalogSlot: '', directorySlot: '', hideDefaultBanner: true });
+  return sendResponse(req, res, 200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Link': `<${canonicalUrl}>; rel="canonical"`,
+    'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600'
+  }, html);
+}
+
 async function handleSitemapIndex(req, res) {
   const taxonomy = await getSeoTaxonomy();
   const latestMod = getLatestIso(taxonomy.products);
@@ -559,6 +678,12 @@ async function handleSitemapPages(req, res) {
   const urls = [
     { loc: `${SITE_URL}/`, lastmod: latestMod, changefreq: 'hourly', priority: '1.0' }
   ];
+  if (taxonomy.eligibleCategories.length > 0) {
+    urls.push({ loc: `${SITE_URL}/categories`, lastmod: latestMod, changefreq: 'daily', priority: '0.8' });
+  }
+  if (taxonomy.eligibleCities.length > 0) {
+    urls.push({ loc: `${SITE_URL}/villes`, lastmod: latestMod, changefreq: 'daily', priority: '0.8' });
+  }
   const xml = buildUrlsetXml(urls);
   return sendResponse(req, res, 200, {
     'Content-Type': 'application/xml; charset=utf-8',
@@ -571,24 +696,31 @@ async function handleSitemapCategories(req, res) {
   const urls = [];
 
   for (const cat of taxonomy.eligibleCategories) {
+    const slug = String(cat && cat.slug ? cat.slug : '').trim();
+    if (!slug) continue;
     urls.push({
-      loc: `${SITE_URL}/categorie/${encodeURIComponent(cat.slug)}`,
+      loc: `${SITE_URL}/categorie/${encodeURIComponent(slug)}`,
       lastmod: formatIsoDate(cat.lastmod) || undefined,
       changefreq: 'daily',
       priority: '0.8'
     });
   }
   for (const city of taxonomy.eligibleCities) {
+    const slug = String(city && city.slug ? city.slug : '').trim();
+    if (!slug) continue;
     urls.push({
-      loc: `${SITE_URL}/ville/${encodeURIComponent(city.slug)}`,
+      loc: `${SITE_URL}/ville/${encodeURIComponent(slug)}`,
       lastmod: formatIsoDate(city.lastmod) || undefined,
       changefreq: 'daily',
       priority: '0.8'
     });
   }
   for (const combo of taxonomy.eligibleCombos) {
+    const catSlug = String(combo && combo.categorySlug ? combo.categorySlug : '').trim();
+    const citySlug = String(combo && combo.citySlug ? combo.citySlug : '').trim();
+    if (!catSlug || !citySlug) continue;
     urls.push({
-      loc: `${SITE_URL}/categorie/${encodeURIComponent(combo.categorySlug)}/${encodeURIComponent(combo.citySlug)}`,
+      loc: `${SITE_URL}/categorie/${encodeURIComponent(catSlug)}/${encodeURIComponent(citySlug)}`,
       lastmod: formatIsoDate(combo.lastmod) || undefined,
       changefreq: 'daily',
       priority: '0.7'
@@ -604,15 +736,16 @@ async function handleSitemapCategories(req, res) {
 
 async function handleSitemapProducts(req, res, pageNum = 1) {
   const taxonomy = await getSeoTaxonomy();
-  const totalPages = Math.max(1, Math.ceil(taxonomy.products.length / SITEMAP_PAGE_SIZE));
+  const nowMs = Date.now();
+  const validProducts = taxonomy.products.filter((p) => p && isValidUUID(String(p.id || '')) && isProductPubliclyActive(p, nowMs));
+  const totalPages = Math.max(1, Math.ceil(validProducts.length / SITEMAP_PAGE_SIZE));
   if (pageNum < 1 || pageNum > totalPages) {
     return sendResponse(req, res, 404, { 'Content-Type': 'text/plain; charset=utf-8' }, 'Not Found');
   }
   const start = (pageNum - 1) * SITEMAP_PAGE_SIZE;
-  const slice = taxonomy.products.slice(start, start + SITEMAP_PAGE_SIZE);
+  const slice = validProducts.slice(start, start + SITEMAP_PAGE_SIZE);
 
   const urls = slice.map((p) => {
-    const cat = p.category_id ? taxonomy.categoryMap.get(p.category_id) : null;
     const version = p.updated_at || p.created_at || '';
     return {
       loc: buildProductCanonicalUrl(p.id),
@@ -621,9 +754,7 @@ async function handleSitemapProducts(req, res, pageNum = 1) {
       priority: '0.9',
       images: [
         {
-          loc: buildProductImageUrl(p.id, 0, version),
-          title: String(p.name || '').trim(),
-          caption: buildProductAltText(p, cat)
+          loc: buildProductImageUrl(p.id, 0, version)
         }
       ]
     };
@@ -762,6 +893,14 @@ const server = http.createServer(async (req, res) => {
         }
       }
       return await handleProductPage(req, res, 'invalid', { requestedPath: pathname });
+    }
+
+    // Pages hub publiques : /categories et /villes
+    if (pathname === '/categories' || pathname === '/categories/') {
+      return await handleCategoriesHubPage(req, res);
+    }
+    if (pathname === '/villes' || pathname === '/villes/') {
+      return await handleCitiesHubPage(req, res);
     }
 
     // Pages catégories et localités : /categorie/:slug/:citySlug? et /ville/:citySlug
